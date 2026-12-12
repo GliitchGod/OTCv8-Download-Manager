@@ -426,26 +426,76 @@ local window = g_ui.loadUIFromString(widgetUI, g_ui.getRootWidget())
 if not window then return end
 script_bot.widget = window
 window:hide()
--- Optional artwork uses the client's image cache independently of the catalog.
-local ornamentBase = 'https://raw.githubusercontent.com/' .. githubRepo .. '/main/ornaments/'
-local function loadOrnament(http, name)
-  local function applyImage(path, err)
-    if err or not path or window:isDestroyed() then return end
-    window[name]:setImageSource(path)
-  end
-  pcall(http.downloadImage, ornamentBase .. name .. '.png', applyImage)
+-- Use the same HTTP transport as the catalog. Keep a versioned PNG cache
+-- outside /downloads so client image IDs cannot collide across reloads.
+local artBase = 'https://raw.githubusercontent.com/' .. githubRepo .. '/main/ornaments/'
+local artFiles = {
+  'branding', 'ironBackdrop', 'ornamentTopFill', 'ornamentCenter',
+  'ornamentCornerTopLeft', 'ornamentCornerTopRight',
+  'ornamentCornerBottomLeft', 'ornamentCornerBottomRight'
+}
+local artwork = {}
+local function validPNG(bytes)
+  return type(bytes) == 'string' and bytes:sub(1, 8) == '\137PNG\r\n\26\n'
+    and bytes:sub(-8, -5) == 'IEND'
 end
 
-local function decorateWindow()
-  local http = modules.corelib and modules.corelib.HTTP
-  if not http or not http.downloadImage then return end
-  for _, name in ipairs({
-    'branding', 'ironBackdrop',
-    'ornamentTopFill', 'ornamentCenter',
-    'ornamentCornerTopLeft', 'ornamentCornerTopRight',
-    'ornamentCornerBottomLeft', 'ornamentCornerBottomRight'
-  }) do
-    loadOrnament(http, name)
+local function loadArtwork(http, name, retry)
+  local token = {}
+  artwork[name] = token
+  local path = script_path .. 'ui_990e730_' .. name .. '.png'
+  local url = artBase .. name .. '.png?v=990e730' .. (retry and '&retry=1' or '')
+
+  local function apply(source)
+    if artwork[name] ~= token then return true end
+    local ok, err = pcall(function()
+      if window.isDestroyed and window:isDestroyed() then return end
+      window:getChildById(name):setImageSource(source)
+    end)
+    if ok then artwork[name] = true else print('[Script Manager] ' .. name .. ': ' .. tostring(err)) end
+    return ok
+  end
+
+  local function fallback(reason)
+    if artwork[name] ~= token then return end
+    local function failed(err)
+      if artwork[name] ~= token then return end
+      artwork[name] = nil
+      print('[Script Manager] ' .. name .. '.png: ' .. tostring(reason) .. ' / ' .. tostring(err))
+    end
+    if not http.downloadImage then return failed('downloadImage unavailable') end
+    local ok, err = pcall(http.downloadImage, url, function(source, problem)
+      if (problem and problem ~= '') or not source or source == '' then
+        failed(problem or 'missing image path')
+      elseif not apply(source) then
+        failed('cannot set image')
+      end
+    end)
+    if not ok then failed(err) end
+  end
+
+  if not retry and fileExists(path) then
+    local ok, bytes = pcall(readFileContents, path)
+    if ok and validPNG(bytes) and apply(path) then return end
+  end
+  local ok, err = pcall(http.get, url, function(bytes, problem)
+    if artwork[name] ~= token then return end
+    if problem and problem ~= '' then return fallback(problem) end
+    if not validPNG(bytes) then return fallback('incomplete or non-PNG response') end
+    local saved, result = pcall(g_resources.writeFileContents, path, bytes)
+    if not saved or result == false or not fileExists(path) then
+      return fallback('could not cache PNG')
+    end
+    if not apply(path) then fallback('could not display cached PNG') end
+  end)
+  if not ok then fallback(err) end
+end
+
+local function decorateWindow(retry)
+  local http = (modules.corelib and modules.corelib.HTTP) or HTTP
+  if not http then return print('[Script Manager] HTTP unavailable for images') end
+  for _, name in ipairs(artFiles) do
+    if artwork[name] ~= true or retry then loadArtwork(http, name, retry) end
   end
 end
 
@@ -582,7 +632,10 @@ end
 window.clearSearch.onClick = function() window.searchBar:setText('') end
 window.closeButton.onClick = function() window:hide() end
 window.onEscape = window.closeButton.onClick
-window.refreshButton.onClick = script_bot.fetchFromGithub
+window.refreshButton.onClick = function()
+  script_bot.fetchFromGithub()
+  decorateWindow(true)
+end
 script_bot.buttonWidget.onClick = function()
   if window:isVisible() then
     window:hide()

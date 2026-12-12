@@ -71,6 +71,12 @@
                 "author": "Kratos",
                 "enabled": false
             },
+            "Precision Follow V3": {
+                "url": "https://raw.githubusercontent.com/GliitchGod/OTCv8-Download-Manager/refs/heads/main/PrecisionFollowV3.lua",
+                "description": "Follow a leader at 1-5 tiles with configurable delays and floor changes. Disable Auto Follow first.",
+                "author": "Kratos",
+                "enabled": false
+            },
             "Auto Follow": {
                 "url": "https://raw.githubusercontent.com/GliitchGod/OTCv8-Download-Manager/refs/heads/main/AutoFollow.lua",
                 "description": "Automatically follows the leader",
