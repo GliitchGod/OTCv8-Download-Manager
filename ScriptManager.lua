@@ -132,16 +132,16 @@ end
 
 UI.Separator()
 script_bot.buttonWidget = UI.Button('Script Manager')
-script_bot.buttonWidget:setColor('#c8a9ff')
+script_bot.buttonWidget:setColor('#efbc78')
 script_bot.buttonWidget:setTooltip('Browse community scripts')
 
 local script_add = [[
 UIWidget
   height: 66
   margin-bottom: 5
-  background-color: #211e30
+  background-color: #130e0d61
   $hover:
-    background-color: #302944
+    background-color: #39221e85
 
   UIWidget
     id: stripe
@@ -161,7 +161,7 @@ UIWidget
     margin-left: 13
     margin-top: 6
     anchors.right: actionButton.left
-    color: #f6f3ff
+    color: #fff6e7
 
   Label
     id: authorLabel
@@ -173,7 +173,7 @@ UIWidget
     margin-left: 13
     margin-top: 24
     anchors.right: actionButton.left
-    color: #c1a6f9
+    color: #f5ce99
 
   Label
     id: summary
@@ -186,14 +186,14 @@ UIWidget
     margin-left: 13
     margin-right: 8
     margin-bottom: 6
-    color: #bcb8cf
+    color: #e5dbd1
 
   Button
     id: actionButton
     text: Enable
     height: 26
-    color: #f3edff
-    background-color: #675092
+    color: #fff1dc
+    background-color: #75402e
     anchors.right: parent.right
     anchors.top: parent.top
     margin-right: 9
@@ -202,27 +202,63 @@ UIWidget
 
 ]]
 
+-- Anchor the frame to the outer bounds, cancelling the 26px content padding.
+-- The 81px corners meet the top strip at 26 + 55px on either side.
 local widgetUI = [[
-MainWindow
-  text: Community Scripts
-  size: 716 568
-  color: #eee8ff
-  background-color: #14121f
+UIWindow
+  size: 660 510
+  anchors.centerIn: parent
+  padding: 26
+  border-width: 1
+  border-color: #675947
+  color: #ffe6bf
+  background-color: #141110
+
+  UIWidget
+    id: ironBackdrop
+    phantom: true
+    anchors.fill: parent
+    margin: -25
+    image-smooth: true
+
+  UIWidget
+    id: branding
+    phantom: true
+    anchors.centerIn: parent
+    margin-left: 70
+    size: 432 288
+    opacity: 0.43
+    image-smooth: true
+
+  Label
+    id: managerTitle
+    text: Community Scripts
+    phantom: true
+    anchors.top: parent.top
+    anchors.left: parent.left
+    margin-top: -14
+    margin-left: 62
+    color: #ffe3b0
+    height: 16
+    width: 182
+    text-align: left
 
   UIWidget
     id: ornamentTopFill
     phantom: true
     anchors.top: parent.top
+    margin-top: -26
     anchors.left: parent.left
     anchors.right: parent.right
-    margin-left: 81
-    margin-right: 81
+    margin-left: 55
+    margin-right: 55
     height: 63
 
   UIWidget
     id: ornamentCenter
     phantom: true
     anchors.top: parent.top
+    margin-top: -26
     anchors.horizontalCenter: parent.horizontalCenter
     size: 107 63
 
@@ -230,62 +266,68 @@ MainWindow
     id: ornamentCornerBottomLeft
     phantom: true
     anchors.bottom: parent.bottom
+    margin-bottom: -26
     anchors.left: parent.left
+    margin-left: -26
     size: 135 33
 
   UIWidget
     id: ornamentCornerBottomRight
     phantom: true
     anchors.bottom: parent.bottom
+    margin-bottom: -26
     anchors.right: parent.right
+    margin-right: -26
     size: 135 33
 
   UIWidget
     id: ornamentCornerTopLeft
     phantom: true
     anchors.top: parent.top
+    margin-top: -26
     anchors.left: parent.left
+    margin-left: -26
     size: 81 63
 
   UIWidget
     id: ornamentCornerTopRight
     phantom: true
     anchors.top: parent.top
+    margin-top: -26
     anchors.right: parent.right
+    margin-right: -26
     size: 81 63
 
   Panel
     id: buttonPanel
-    margin-left: 29
-    margin-top: 37
-    margin-bottom: 36
+    margin-top: 7
+    margin-bottom: 7
     anchors.left: parent.left
     anchors.top: parent.top
     anchors.bottom: parent.bottom
     width: 145
-    background-color: #1c192a
+    background-color: #130f0dac
     layout:
       type: verticalBox
 
   Button
     id: refreshButton
-    margin-top: 37
-    margin-right: 29
+    margin-top: 7
     text: Refresh
     height: 26
-    color: #f3edff
-    background-color: #675092
+    color: #fff1dc
+    background-color: #75402e
     anchors.top: parent.top
     anchors.right: parent.right
     width: 78
 
   Button
     id: clearSearch
-    margin-top: 37
+    margin-top: 7
     text: Clear
     height: 26
-    color: #f3edff
-    background-color: #675092
+    color: #fff1dc
+    background-color: #75402e
     anchors.top: parent.top
     anchors.right: refreshButton.left
     margin-right: 6
@@ -293,14 +335,14 @@ MainWindow
 
   TextEdit
     id: searchBar
-    margin-top: 37
+    margin-top: 7
     anchors.top: parent.top
     anchors.left: buttonPanel.right
     margin-left: 10
     anchors.right: clearSearch.left
     margin-right: 6
     height: 26
-    background-color: #262237
+    background-color: #241b18
     color: #ffffff
 
   Label
@@ -311,12 +353,11 @@ MainWindow
     anchors.left: searchBar.left
     anchors.top: searchBar.bottom
     margin-top: 11
-    color: #c7acff
+    color: #f6c681
     text: All scripts
 
   Label
     id: countLabel
-    margin-right: 29
     phantom: true
     font: cipsoftFont
     height: 16
@@ -327,12 +368,11 @@ MainWindow
 
   Button
     id: closeButton
-    margin-bottom: 36
-    margin-right: 29
+    margin-bottom: 7
     text: Close
     height: 26
-    color: #f3edff
-    background-color: #675092
+    color: #fff1dc
+    background-color: #75402e
     anchors.bottom: parent.bottom
     anchors.right: parent.right
     width: 78
@@ -345,12 +385,11 @@ MainWindow
     anchors.left: searchBar.left
     anchors.right: closeButton.left
     anchors.verticalCenter: closeButton.verticalCenter
-    color: #c2bcd6
+    color: #e3cdb3
     text: Loading catalog...
 
   VerticalScrollBar
     id: scriptListScrollBar
-    margin-right: 29
     anchors.right: parent.right
     anchors.top: heading.bottom
     margin-top: 8
@@ -361,6 +400,7 @@ MainWindow
 
   ScrollablePanel
     id: scriptList
+    background-color: #00000000
     anchors.left: searchBar.left
     anchors.right: scriptListScrollBar.left
     margin-right: 5
@@ -376,7 +416,7 @@ MainWindow
     font: cipsoftFont
     height: 16
     anchors.centerIn: scriptList
-    color: #ccc4df
+    color: #ffe3bd
     text: No matching scripts
     visible: false
 
@@ -400,6 +440,7 @@ local function decorateWindow()
   local http = modules.corelib and modules.corelib.HTTP
   if not http or not http.downloadImage then return end
   for _, name in ipairs({
+    'branding', 'ironBackdrop',
     'ornamentTopFill', 'ornamentCenter',
     'ornamentCornerTopLeft', 'ornamentCornerTopRight',
     'ornamentCornerBottomLeft', 'ornamentCornerBottomRight'
@@ -429,10 +470,10 @@ local function render()
     local active = item.enabled
     if active then enabled = enabled + 1 end
     counts[row.group] = (counts[row.group] or 0) + 1
-    card.stripe:setBackgroundColor(active and '#59e2bc' or '#62557e')
+    card.stripe:setBackgroundColor(active and '#59e2bc' or '#886244')
     card.actionButton:setText(active and 'Disable' or 'Enable')
-    card.actionButton:setBackgroundColor(active and '#286353' or '#7353ac')
-    card.textToSet:setColor(active and '#72edca' or '#f6f3ff')
+    card.actionButton:setBackgroundColor(active and '#286353' or '#844431')
+    card.textToSet:setColor(active and '#72edca' or '#fff6e7')
     local match = selected == 'all' or selected == row.group or (selected == 'enabled' and active)
     if match and row.search:find(query, 1, true) then
       card:show()
@@ -444,12 +485,12 @@ local function render()
   counts.enabled = enabled
   for key, nav in pairs(navigation) do
     nav.button:setText(nav.title .. '  (' .. (counts[key] or 0) .. ')')
-    nav.button:setBackgroundColor(selected == key and '#8054c4' or '#302940')
+    nav.button:setBackgroundColor(selected == key and '#905032' or '#382a23')
     if selected == key then window.heading:setText(nav.title .. '   /   ' .. shown .. ' shown') end
   end
   window.countLabel:setText(enabled .. ' of ' .. #rows .. ' enabled')
   window.empty:setVisible(shown == 0 and not busy and not (failure and #rows == 0))
-  window.feedback:setColor(failure and '#ffac97' or '#c2bcd6')
+  window.feedback:setColor(failure and '#ffac97' or '#e3cdb3')
   window.feedback:setText(failure or (busy and 'Refreshing catalog...' or
     'Search by name, author, category or description'))
 end
@@ -458,7 +499,7 @@ local function addView(key, title)
   local button = g_ui.createWidget('Button', window.buttonPanel)
   button:setHeight(32)
   button:setMarginBottom(4)
-  button:setColor('#f2ebff')
+  button:setColor('#ffe8c9')
   navigation[key] = {button = button, title = title}
   button.onClick = function()
     selected = key
@@ -504,7 +545,7 @@ function script_bot.onLoading()
     end
   end
   if not navigation[selected] then selected = 'all' end
-  window:setText('Community Scripts  /  v' .. tostring(script_manager.actualVersion))
+  window.managerTitle:setText('Community Scripts  /  v' .. tostring(script_manager.actualVersion))
   render()
   script_bot.reloadEnabledScripts()
 end
