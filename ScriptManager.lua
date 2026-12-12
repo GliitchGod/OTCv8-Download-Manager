@@ -502,7 +502,8 @@ end
 local rows, navigation = {}, {}
 local selected = 'all'
 local busy = false
-local failure
+local failure, refreshNotice
+local requestNumber = 0
 
 local function sortedKeys(data)
   local keys = {}
@@ -542,7 +543,7 @@ local function render()
   window.empty:setVisible(shown == 0 and not busy and not (failure and #rows == 0))
   window.feedback:setColor(failure and '#ffac97' or '#e3cdb3')
   window.feedback:setText(failure or (busy and 'Refreshing catalog...' or
-    'Search by name, author, category or description'))
+    refreshNotice or 'Search by name, author, category or description'))
 end
 
 local function addView(key, title)
@@ -580,19 +581,30 @@ local function addCard(category, name, item)
   end
 end
 
-function script_bot.onLoading()
+function script_bot.onLoading(previous)
   script_bot.readFileContents()
   window.scriptList:destroyChildren()
   window.buttonPanel:destroyChildren()
   rows, navigation = {}, {}
   addView('all', 'All scripts')
   addView('enabled', 'Enabled')
+  local added, existing = {}, {}
   for _, category in ipairs(sortedKeys(script_manager._cache)) do
     addView('category:' .. category, category)
     local items = script_manager._cache[category]
     for _, name in ipairs(sortedKeys(items)) do
-      addCard(category, name, items[name])
+      local isNew = previous and not (previous[category] and previous[category][name])
+      table.insert(isNew and added or existing, {category, name, items[name]})
     end
+  end
+  for _, group in ipairs({added, existing}) do
+    for _, entry in ipairs(group) do addCard(entry[1], entry[2], entry[3]) end
+  end
+  if previous then
+    selected = 'all'
+    window.searchBar:setText('')
+    refreshNotice = 'GitHub: ' .. #rows .. ' scripts loaded. ' .. #added .. ' new.'
+    window.scriptListScrollBar:setValue(0)
   end
   if not navigation[selected] then selected = 'all' end
   window.managerTitle:setText('Community Scripts  /  v' .. tostring(script_manager.actualVersion))
@@ -600,7 +612,7 @@ function script_bot.onLoading()
   script_bot.reloadEnabledScripts()
 end
 
-function script_bot.fetchFromGithub()
+function script_bot.fetchFromGithub(manual)
   if busy then return end
   if not modules.corelib or not modules.corelib.HTTP then
     failure = 'HTTP unavailable. Try Refresh again later.'
@@ -610,18 +622,22 @@ function script_bot.fetchFromGithub()
   busy, failure = true, nil
   window.refreshButton:setEnabled(false)
   render()
-  modules.corelib.HTTP.get(webhook, function(data, err)
+  -- Give each catalog request a distinct cache key, including on startup.
+  requestNumber = requestNumber + 1
+  local url = webhook .. '?refresh=' .. tostring(now) .. '-' .. requestNumber .. '-' .. math.random(100000, 999999)
+  modules.corelib.HTTP.get(url, function(data, err)
     busy = false
     window.refreshButton:setEnabled(true)
     local ok, result = pcall(json.decode, data or '')
-    if err or not ok or type(result) ~= 'table' or type(result._cache) ~= 'table' then
+    if (err and err ~= '') or not ok or type(result) ~= 'table' or type(result._cache) ~= 'table' then
       failure = 'Could not refresh the catalog. Try Refresh again.'
       render()
       return
     end
+    local previous = manual and script_manager._cache or nil
     script_manager._cache = result._cache
     script_manager.actualVersion = result.actualVersion or actualVersion
-    script_bot.onLoading()
+    script_bot.onLoading(previous)
   end)
 end
 
@@ -633,7 +649,7 @@ window.clearSearch.onClick = function() window.searchBar:setText('') end
 window.closeButton.onClick = function() window:hide() end
 window.onEscape = window.closeButton.onClick
 window.refreshButton.onClick = function()
-  script_bot.fetchFromGithub()
+  script_bot.fetchFromGithub(true)
   decorateWindow(true)
 end
 script_bot.buttonWidget.onClick = function()
