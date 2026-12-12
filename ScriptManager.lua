@@ -69,27 +69,6 @@ function script_bot.readFileContents()
   end
 end
 
-function onHTTPResult(data, err)
-  if err then return end
-  if data then script_bot.parseGithubData(data) end
-end
-
-function script_bot.fetchFromGithub()
-  if not modules.corelib or not modules.corelib.HTTP then return end
-  modules.corelib.HTTP.get(webhook, onHTTPResult)
-end
-
-function script_bot.parseGithubData(data)
-  local success, result = pcall(json.decode, data)
-  if success and result then
-    script_manager._cache = result._cache or {}
-    script_manager.actualVersion = result.actualVersion or "1.0"
-    script_bot.onLoading()
-  else
-    print("Error parsing GitHub JSON")
-  end
-end
-
 function script_bot.loadRemoteScript(url)
   if not modules.corelib or not modules.corelib.HTTP then return end
   
@@ -152,375 +131,426 @@ function script_bot.reloadEnabledScripts()
 end
 
 UI.Separator()
-
-local updateLabel = UI.Label('Community Scripts\nVersion: ' .. actualVersion)
-updateLabel:setColor('yellow')
-updateLabel:hide()
-
 script_bot.buttonWidget = UI.Button('Script Manager')
-script_bot.buttonWidget:setColor('#4a90e2')
-script_bot.buttonWidget:setTooltip('Open the Community Scripts Manager')
-
-script_bot.buttonRemoveJson = UI.Button('Update Files')
-script_bot.buttonRemoveJson:setColor('#ff9800')
-script_bot.buttonRemoveJson:setTooltip('Force refresh scripts from GitHub')
-script_bot.buttonRemoveJson.onClick = function()
-  g_resources.deleteFile(script_path_json)
-  reload()
-end
+script_bot.buttonWidget:setColor('#c8a9ff')
+script_bot.buttonWidget:setTooltip('Browse community scripts')
 
 local script_add = [[
 UIWidget
-  background-color: #2a2a2a
-  focusable: true
-  height: 30
-  margin: 2
-
-  $focus:
-    background-color: #3a3a3a
-
+  height: 66
+  margin-bottom: 5
+  background-color: #211e30
   $hover:
-    background-color: #333333
+    background-color: #302944
 
-  Label
-    id: statusIcon
-    font: cipsoftFont
+  UIWidget
+    id: stripe
     anchors.left: parent.left
-    anchors.verticalCenter: parent.verticalCenter
-    margin-left: 1
-    height: 3
+    anchors.top: parent.top
+    anchors.bottom: parent.bottom
     width: 3
-    color: #888888
+    phantom: true
 
   Label
     id: textToSet
+    phantom: true
     font: cipsoftFont
-    anchors.left: statusIcon.right
-    anchors.right: authorLabel.left
-    anchors.verticalCenter: parent.verticalCenter
-    margin-left: 3
-    margin-right: 3
-    text-align: left
-    color: #ffffff
+    height: 16
+    anchors.left: parent.left
+    anchors.top: parent.top
+    margin-left: 13
+    margin-top: 6
+    anchors.right: actionButton.left
+    color: #f6f3ff
 
   Label
     id: authorLabel
+    phantom: true
     font: cipsoftFont
+    height: 16
+    anchors.left: parent.left
+    anchors.top: parent.top
+    margin-left: 13
+    margin-top: 24
+    anchors.right: actionButton.left
+    color: #c1a6f9
+
+  Label
+    id: summary
+    phantom: true
+    font: cipsoftFont
+    height: 16
+    anchors.left: parent.left
     anchors.right: parent.right
-    anchors.verticalCenter: parent.verticalCenter
+    anchors.bottom: parent.bottom
+    margin-left: 13
     margin-right: 8
-    text-align: right
-    color: #aaaaaa
-    width: 80
+    margin-bottom: 6
+    color: #bcb8cf
+
+  Button
+    id: actionButton
+    text: Enable
+    height: 26
+    color: #f3edff
+    background-color: #675092
+    anchors.right: parent.right
+    anchors.top: parent.top
+    margin-right: 9
+    margin-top: 8
+    width: 82
+
 ]]
 
 local widgetUI = [[
 MainWindow
-  !text: tr('Community Scripts Manager')
-  font: cipsoftFont
-  color: #ffffff
-  size: 450 560
-  background-color: #2a2a2a
+  text: Community Scripts
+  size: 716 568
+  color: #eee8ff
+  background-color: #14121f
 
-  Panel
-    id: buttonPanel
+  UIWidget
+    id: ornamentTopFill
+    phantom: true
     anchors.top: parent.top
     anchors.left: parent.left
     anchors.right: parent.right
-    height: 22
-    background-color: #333333
-    layout:
-      type: horizontalBox
-      align: center
+    margin-left: 81
+    margin-right: 81
+    height: 63
 
-  ScrollablePanel
-    id: scriptList
+  UIWidget
+    id: ornamentCenter
+    phantom: true
+    anchors.top: parent.top
+    anchors.horizontalCenter: parent.horizontalCenter
+    size: 107 63
+
+  UIWidget
+    id: ornamentCornerBottomLeft
+    phantom: true
+    anchors.bottom: parent.bottom
+    anchors.left: parent.left
+    size: 135 33
+
+  UIWidget
+    id: ornamentCornerBottomRight
+    phantom: true
+    anchors.bottom: parent.bottom
+    anchors.right: parent.right
+    size: 135 33
+
+  UIWidget
+    id: ornamentCornerTopLeft
+    phantom: true
+    anchors.top: parent.top
+    anchors.left: parent.left
+    size: 81 63
+
+  UIWidget
+    id: ornamentCornerTopRight
+    phantom: true
+    anchors.top: parent.top
+    anchors.right: parent.right
+    size: 81 63
+
+  Panel
+    id: buttonPanel
+    margin-left: 29
+    margin-top: 37
+    margin-bottom: 36
+    anchors.left: parent.left
+    anchors.top: parent.top
+    anchors.bottom: parent.bottom
+    width: 145
+    background-color: #1c192a
     layout:
       type: verticalBox
-    anchors.fill: parent
-    margin-top: 27
-    margin-left: 8
-    margin-right: 8
-    margin-bottom: 50
-    background-color: #1e1e1e
-    vertical-scrollbar: scriptListScrollBar
-
-  VerticalScrollBar
-    id: scriptListScrollBar
-    anchors.top: scriptList.top
-    anchors.bottom: scriptList.bottom
-    anchors.right: scriptList.right
-    step: 20
-    pixels-scroll: true
-
-  TextEdit
-    id: searchBar
-    anchors.left: parent.left
-    anchors.bottom: parent.bottom
-    margin-left: 8
-    margin-bottom: 8
-    width: 200
-    height: 25
-    background-color: #1e1e1e
-    color: #ffffff
 
   Button
     id: refreshButton
-    !text: tr('Refresh')
-    font: cipsoftFont
-    anchors.right: closeButton.left
-    anchors.bottom: parent.bottom
-    anchors.left: searchBar.right
-    margin-left: 8
-    margin-right: 4
-    margin-bottom: 8
-    height: 25
-    background-color: #4caf50
+    margin-top: 37
+    margin-right: 29
+    text: Refresh
+    height: 26
+    color: #f3edff
+    background-color: #675092
+    anchors.top: parent.top
+    anchors.right: parent.right
+    width: 78
+
+  Button
+    id: clearSearch
+    margin-top: 37
+    text: Clear
+    height: 26
+    color: #f3edff
+    background-color: #675092
+    anchors.top: parent.top
+    anchors.right: refreshButton.left
+    margin-right: 6
+    width: 56
+
+  TextEdit
+    id: searchBar
+    margin-top: 37
+    anchors.top: parent.top
+    anchors.left: buttonPanel.right
+    margin-left: 10
+    anchors.right: clearSearch.left
+    margin-right: 6
+    height: 26
+    background-color: #262237
     color: #ffffff
+
+  Label
+    id: heading
+    phantom: true
+    font: cipsoftFont
+    height: 16
+    anchors.left: searchBar.left
+    anchors.top: searchBar.bottom
+    margin-top: 11
+    color: #c7acff
+    text: All scripts
+
+  Label
+    id: countLabel
+    margin-right: 29
+    phantom: true
+    font: cipsoftFont
+    height: 16
+    anchors.right: parent.right
+    anchors.top: heading.top
+    color: #65dec0
+    text: 0 enabled
 
   Button
     id: closeButton
-    !text: tr('Close')
-    font: cipsoftFont
-    anchors.right: parent.right
+    margin-bottom: 36
+    margin-right: 29
+    text: Close
+    height: 26
+    color: #f3edff
+    background-color: #675092
     anchors.bottom: parent.bottom
-    width: 80
-    margin-right: 8
-    margin-bottom: 8
-    height: 25
-    background-color: #ff0000
-    color: #ffffff
+    anchors.right: parent.right
+    width: 78
+
+  Label
+    id: feedback
+    phantom: true
+    font: cipsoftFont
+    height: 16
+    anchors.left: searchBar.left
+    anchors.right: closeButton.left
+    anchors.verticalCenter: closeButton.verticalCenter
+    color: #c2bcd6
+    text: Loading catalog...
+
+  VerticalScrollBar
+    id: scriptListScrollBar
+    margin-right: 29
+    anchors.right: parent.right
+    anchors.top: heading.bottom
+    margin-top: 8
+    anchors.bottom: closeButton.top
+    margin-bottom: 9
+    step: 35
+    pixels-scroll: true
+
+  ScrollablePanel
+    id: scriptList
+    anchors.left: searchBar.left
+    anchors.right: scriptListScrollBar.left
+    margin-right: 5
+    anchors.top: scriptListScrollBar.top
+    anchors.bottom: scriptListScrollBar.bottom
+    vertical-scrollbar: scriptListScrollBar
+    layout:
+      type: verticalBox
+
+  Label
+    id: empty
+    phantom: true
+    font: cipsoftFont
+    height: 16
+    anchors.centerIn: scriptList
+    color: #ccc4df
+    text: No matching scripts
+    visible: false
+
 ]]
 
-script_bot.widget = g_ui.loadUIFromString(widgetUI, g_ui.getRootWidget())
-if not script_bot.widget then
-    return
-end
-script_bot.widget:hide()
-script_bot.widget:setText('Community Scripts - ' .. actualVersion)
-
-if script_bot.widget.searchBar then
-    script_bot.widget.searchBar.onTextChange = function(widget, text)
-        script_bot.filterScripts(text)
-    end
-end
-
-if script_bot.widget.closeButton then
-script_bot.widget.closeButton.onClick = function(widget)
-    script_bot.widget:hide()
-    end
+local window = g_ui.loadUIFromString(widgetUI, g_ui.getRootWidget())
+if not window then return end
+script_bot.widget = window
+window:hide()
+-- Optional artwork uses the client's image cache independently of the catalog.
+local ornamentBase = 'https://raw.githubusercontent.com/' .. githubRepo .. '/main/ornaments/'
+local function loadOrnament(http, name)
+  local function applyImage(path, err)
+    if err or not path or window:isDestroyed() then return end
+    window[name]:setImageSource(path)
+  end
+  pcall(http.downloadImage, ornamentBase .. name .. '.png', applyImage)
 end
 
-if script_bot.widget.refreshButton then
-    script_bot.widget.refreshButton.onClick = function(widget)
-        script_bot.fetchFromGithub()
-    end
-end
-
-script_bot.buttonWidget.onClick = function()
-  if script_bot.widget:isVisible() then
-    script_bot.widget:hide()
-  else
-    script_bot.widget:show()
-    script_bot.reloadEnabledScripts()
+local function decorateWindow()
+  local http = modules.corelib and modules.corelib.HTTP
+  if not http or not http.downloadImage then return end
+  for _, name in ipairs({
+    'ornamentTopFill', 'ornamentCenter',
+    'ornamentCornerTopLeft', 'ornamentCornerTopRight',
+    'ornamentCornerBottomLeft', 'ornamentCornerBottomRight'
+  }) do
+    loadOrnament(http, name)
   end
 end
 
-function script_bot.filterScripts(filterText)
-  if not script_bot.widget or not script_bot.widget.scriptList then
-    return
-  end
-  
-    for _, child in pairs(script_bot.widget.scriptList:getChildren()) do
-    if child.textToSet then
-      local scriptName = child.textToSet:getText()
-      local authorText = ""
-      if child.authorLabel then
-        authorText = child.authorLabel:getText():lower()
-      end
-      
-      local matchesSearch = true
-      if filterText ~= "" then
-        matchesSearch = scriptName and (scriptName:lower():find(filterText:lower()) or authorText:find(filterText:lower()))
-      end
-      
-      local matchesCategory = true
-      if script_bot.currentCategory then
-        matchesCategory = child.categoryName == script_bot.currentCategory
-      end
-      
-      if matchesSearch and matchesCategory then
-            child:show()
-        else
-            child:hide()
-      end
-        end
-    end
+local rows, navigation = {}, {}
+local selected = 'all'
+local busy = false
+local failure
+
+local function sortedKeys(data)
+  local keys = {}
+  for key in pairs(data) do table.insert(keys, key) end
+  table.sort(keys)
+  return keys
 end
 
-function script_bot.updateScriptList(tabName)
-  if not script_bot.widget or not script_bot.widget.scriptList then
-    return
-  end
-  
-  script_bot.currentCategory = tabName
-  
-  for _, child in pairs(script_bot.widget.scriptList:getChildren()) do
-    if child.categoryName == tabName then
-      child:show()
+local function render()
+  local query = window.searchBar:getText():lower()
+  local enabled, shown = 0, 0
+  local counts = {all = #rows}
+  for _, row in ipairs(rows) do
+    local item, card = row.item, row.card
+    local active = item.enabled
+    if active then enabled = enabled + 1 end
+    counts[row.group] = (counts[row.group] or 0) + 1
+    card.stripe:setBackgroundColor(active and '#59e2bc' or '#62557e')
+    card.actionButton:setText(active and 'Disable' or 'Enable')
+    card.actionButton:setBackgroundColor(active and '#286353' or '#7353ac')
+    card.textToSet:setColor(active and '#72edca' or '#f6f3ff')
+    local match = selected == 'all' or selected == row.group or (selected == 'enabled' and active)
+    if match and row.search:find(query, 1, true) then
+      card:show()
+      shown = shown + 1
     else
-      child:hide()
-                end
-            end
-
-  script_bot.filterScripts(script_bot.widget.searchBar:getText())
+      card:hide()
+    end
+  end
+  counts.enabled = enabled
+  for key, nav in pairs(navigation) do
+    nav.button:setText(nav.title .. '  (' .. (counts[key] or 0) .. ')')
+    nav.button:setBackgroundColor(selected == key and '#8054c4' or '#302940')
+    if selected == key then window.heading:setText(nav.title .. '   /   ' .. shown .. ' shown') end
+  end
+  window.countLabel:setText(enabled .. ' of ' .. #rows .. ' enabled')
+  window.empty:setVisible(shown == 0 and not busy and not (failure and #rows == 0))
+  window.feedback:setColor(failure and '#ffac97' or '#c2bcd6')
+  window.feedback:setText(failure or (busy and 'Refreshing catalog...' or
+    'Search by name, author, category or description'))
 end
 
-function script_bot.updateUIStates()
-  if not script_bot.widget or not script_bot.widget.scriptList then
-    return
+local function addView(key, title)
+  local button = g_ui.createWidget('Button', window.buttonPanel)
+  button:setHeight(32)
+  button:setMarginBottom(4)
+  button:setColor('#f2ebff')
+  navigation[key] = {button = button, title = title}
+  button.onClick = function()
+    selected = key
+    render()
+    window.scriptListScrollBar:setValue(0)
   end
-  
-  for _, child in pairs(script_bot.widget.scriptList:getChildren()) do
-    if child.textToSet then
-      local scriptName = child.textToSet:getText()
-      
-      for categoryName, categoryList in pairs(script_manager._cache) do
-        for key, value in pairs(categoryList) do
-          if key == scriptName then
-            if value.enabled then
-              child.textToSet:setColor('#4caf50')
-              if child.statusIcon then
-                child.statusIcon:setColor('#4caf50')
-              end
-            else
-              child.textToSet:setColor('#e0e0e0')
-              if child.statusIcon then
-                child.statusIcon:setColor('#666666')
-              end
-            end
-            break
-          end
-        end
-      end
-        end
-    end
 end
 
-function script_bot.loadAllScripts()
-  if not script_bot.widget or not script_bot.widget.scriptList then
-    return
-  end
-  
-    script_bot.widget.scriptList:destroyChildren()
-
-  for categoryName, categoryList in pairs(script_manager._cache) do
-    for key, value in pairs(categoryList) do
-      local label = g_ui.loadUIFromString(script_add)
-      if label then
-        script_bot.widget.scriptList:addChild(label)
-        label.textToSet:setText(key)
-        label.authorLabel:setText('by ' .. value.author)
-        label:setTooltip('Description: ' .. value.description .. '\nAuthor: ' .. value.author .. '\nURL: ' .. value.url)
-        
-        label.categoryName = categoryName
-
-        label.onClick = function(widget)
-          value.enabled = not value.enabled
-          
-          if value.enabled then
-            label.textToSet:setColor('#4caf50')
-            if label.statusIcon then
-              label.statusIcon:setColor('#4caf50')
-            end
-            script_bot.loadRemoteScript(value.url)
-          else
-            label.textToSet:setColor('#e0e0e0')
-            if label.statusIcon then
-              label.statusIcon:setColor('#666666')
-            end
-            script_bot.unloadScript(value.url)
-          end
-          
-          script_bot.saveScripts()
-        end
-
-        label:setId(key)
-      end
+local function addCard(category, name, item)
+  local card = g_ui.loadUIFromString(script_add, window.scriptList)
+  local author = item.author or 'Unknown'
+  local description = item.description or ''
+  card.textToSet:setText(name)
+  card.authorLabel:setText(category .. '   /   by ' .. author)
+  card.summary:setText(description)
+  card:setTooltip(name .. '\n' .. description .. '\n' .. item.url)
+  table.insert(rows, {card = card, item = item, group = 'category:' .. category,
+    search = table.concat({name, category, author, description}, ' '):lower()})
+  card.actionButton.onClick = function()
+    item.enabled = not item.enabled
+    if item.enabled then
+      script_bot.loadRemoteScript(item.url)
+    else
+      script_bot.unloadScript(item.url)
     end
+    script_bot.saveScripts()
+    render()
   end
 end
 
 function script_bot.onLoading()
-  if not script_bot.widget or not script_bot.widget.scriptList then
-    return
-  end
-  
   script_bot.readFileContents()
-  
-  script_bot.loadAllScripts()
-
-    local categories = {}
-    for categoryName, categoryList in pairs(script_manager._cache) do
-        table.insert(categories, categoryName)
-        for key, value in pairs(categoryList) do
-            if value.enabled then
-        script_bot.loadRemoteScript(value.url)
-            end
-        end
+  window.scriptList:destroyChildren()
+  window.buttonPanel:destroyChildren()
+  rows, navigation = {}, {}
+  addView('all', 'All scripts')
+  addView('enabled', 'Enabled')
+  for _, category in ipairs(sortedKeys(script_manager._cache)) do
+    addView('category:' .. category, category)
+    local items = script_manager._cache[category]
+    for _, name in ipairs(sortedKeys(items)) do
+      addCard(category, name, items[name])
     end
-
-  script_bot.updateUIStates()
-
-  if script_bot.widget.buttonPanel then
-    script_bot.widget.buttonPanel:destroyChildren()
   end
-
-  for i, categoryName in ipairs(categories) do
-    local button = g_ui.createWidget('Button', script_bot.widget.buttonPanel)
-    if button then
-      button:setText(categoryName)
-      button:setId(categoryName)
-      button:setTooltip(categoryName .. ' Scripts')
-      button:setColor('#ffffff')
-      button:setHeight(25)
-      button:setWidth(82)
-      button:setMarginLeft(1)
-      button:setMarginRight(1)
-      button:setMarginTop(3)
-      button:setBackgroundColor('#444444')
-
-      button.onClick = function(widget)
-        if script_bot.currentCategory == categoryName then
-          script_bot.currentCategory = nil
-          script_bot.filterScripts(script_bot.widget.searchBar:getText())
-        else
-          script_bot.updateScriptList(categoryName)
-                end
-            end
-        end
-    end
-
-  local showAllButton = g_ui.createWidget('Button', script_bot.widget.buttonPanel)
-  if showAllButton then
-    showAllButton:setText('Show All')
-    showAllButton:setId('ShowAll')
-    showAllButton:setTooltip('Show all scripts from all categories')
-    showAllButton:setColor('#ffffff')
-    showAllButton:setHeight(25)
-    showAllButton:setWidth(82)
-    showAllButton:setMarginLeft(1)
-    showAllButton:setMarginRight(1)
-    showAllButton:setMarginTop(3)
-    showAllButton:setBackgroundColor('#666666')
-
-    showAllButton.onClick = function(widget)
-      script_bot.currentCategory = nil
-        script_bot.filterScripts(script_bot.widget.searchBar:getText())
-    end
+  if not navigation[selected] then selected = 'all' end
+  window:setText('Community Scripts  /  v' .. tostring(script_manager.actualVersion))
+  render()
+  script_bot.reloadEnabledScripts()
 end
 
-  script_bot.currentCategory = nil
+function script_bot.fetchFromGithub()
+  if busy then return end
+  if not modules.corelib or not modules.corelib.HTTP then
+    failure = 'HTTP unavailable. Try Refresh again later.'
+    render()
+    return
+  end
+  busy, failure = true, nil
+  window.refreshButton:setEnabled(false)
+  render()
+  modules.corelib.HTTP.get(webhook, function(data, err)
+    busy = false
+    window.refreshButton:setEnabled(true)
+    local ok, result = pcall(json.decode, data or '')
+    if err or not ok or type(result) ~= 'table' or type(result._cache) ~= 'table' then
+      failure = 'Could not refresh the catalog. Try Refresh again.'
+      render()
+      return
+    end
+    script_manager._cache = result._cache
+    script_manager.actualVersion = result.actualVersion or actualVersion
+    script_bot.onLoading()
+  end)
+end
+
+window.searchBar.onTextChange = function()
+  render()
+  window.scriptListScrollBar:setValue(0)
+end
+window.clearSearch.onClick = function() window.searchBar:setText('') end
+window.closeButton.onClick = function() window:hide() end
+window.onEscape = window.closeButton.onClick
+window.refreshButton.onClick = script_bot.fetchFromGithub
+script_bot.buttonWidget.onClick = function()
+  if window:isVisible() then
+    window:hide()
+  else
+    window:show()
+    window:raise()
+    window:focus()
+    script_bot.reloadEnabledScripts()
+  end
 end
 
 if not fileExists(script_path) then
@@ -528,3 +558,4 @@ if not fileExists(script_path) then
 end
 
 script_bot.fetchFromGithub()
+decorateWindow()
