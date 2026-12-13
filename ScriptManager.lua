@@ -69,13 +69,18 @@ function script_bot.readFileContents()
   end
 end
 
+local pendingLoads = {}
 function script_bot.loadRemoteScript(url)
   if not modules.corelib or not modules.corelib.HTTP then return end
   
   if not script_bot.loadedScripts then script_bot.loadedScripts = {} end
-  if script_bot.loadedScripts[url] then return end
+  if script_bot.loadedScripts[url] or pendingLoads[url] then return end
+  local request = {}
+  pendingLoads[url] = request
 
   modules.corelib.HTTP.get(url, function(script)
+    if pendingLoads[url] ~= request then return end
+    pendingLoads[url] = nil
     if script and script ~= "" then
       local status, err = pcall(function()
         assert(loadstring(script))()
@@ -92,6 +97,7 @@ function script_bot.loadRemoteScript(url)
 end
 
 function script_bot.unloadScript(url)
+  pendingLoads[url] = nil
   local cleanName = (url:match("([^/]+)$") or "unknown"):gsub("%.lua$", "")
   
   script_bot[cleanName .. "_enabled"] = false

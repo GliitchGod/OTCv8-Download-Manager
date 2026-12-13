@@ -41,6 +41,12 @@
             }
         },
         "Automation": {
+            "Auto Explorer V2": {
+                "url": "https://raw.githubusercontent.com/GliitchGod/OTCv8-Download-Manager/refs/heads/main/autoexplorerv2.lua",
+                "description": "Explore automatically with a lure limit, item avoidance and an optional heatmap.",
+                "author": "Kratos",
+                "enabled": false
+            },
             "Auto Pot": {
                 "url": "https://raw.githubusercontent.com/GliitchGod/OTCv8-Download-Manager/refs/heads/main/HealingPots.lua",
                 "description": "Adds Healing pots under HP tab",
