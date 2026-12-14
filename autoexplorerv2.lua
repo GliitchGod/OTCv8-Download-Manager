@@ -346,7 +346,6 @@ local function freeStep(p, dir)
 end
 
 local function crossesFailedTile(p, dirs)
-  if not next(retryAfter) then return false end
   for _, dir in ipairs(dirs) do
     p = stepPosition(p, dir)
     if retryAfter[getTileKey(p)] then return true end
