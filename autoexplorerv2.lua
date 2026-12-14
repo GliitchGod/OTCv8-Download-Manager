@@ -300,74 +300,75 @@ local function markVisitedArea(p)
   end
 end
 
--- Fallback helper: finds the nearest pathable walkable tile around the player to unblock choke points
 local function occupied(tile)
   if tile.hasCreature then return tile:hasCreature() end
   return tile.getTopCreature and tile:getTopCreature() ~= nil
 end
 
-local function findNearestUnblockTile(p)
-  local ignoreNonPath = config.ignoreNonPathable == true
-  local nowSec = os.time()
-  local bestTile = nil
-  local bestScore = -math.huge
+-- OTCv8 direction codes, starting with North = 0.
+local offsets = {
+  [0] = {0,-1}, {1,0}, {0,1}, {-1,0},
+  {1,-1}, {1,1}, {-1,1}, {-1,-1}
+}
+local route, routeIndex
+local retryAfter = {}
 
-  local dirs = {
-    -- Distance 1 (cardinal directions first, then diagonals)
-    {dx = 0, dy = -1}, {dx = 1, dy = 0}, {dx = 0, dy = 1}, {dx = -1, dy = 0},
-    {dx = 1, dy = -1}, {dx = 1, dy = 1}, {dx = -1, dy = 1}, {dx = -1, dy = -1},
-    -- Distance 2
-    {dx = 0, dy = -2}, {dx = 2, dy = 0}, {dx = 0, dy = 2}, {dx = -2, dy = 0},
-    {dx = 1, dy = -2}, {dx = 2, dy = -1}, {dx = 2, dy = 1}, {dx = 1, dy = 2},
-    {dx = -1, dy = 2}, {dx = -2, dy = 1}, {dx = -2, dy = -1}, {dx = -1, dy = -2}
-  }
+local function rejectStep()
+  local dir = route and route[routeIndex]
+  if dir then retryAfter[dir] = getTimeMs() + 4000 end
+  route = nil
+end
 
-  for _, d in ipairs(dirs) do
-    local tPos = {x = p.x + d.dx, y = p.y + d.dy, z = p.z}
-    local key = getTileKey(tPos)
+local function freeStep(p, dir)
+  local d = offsets[dir]
+  if not d or (retryAfter[dir] or 0) > getTimeMs() then return end
+  local dest = {x = p.x + d[1], y = p.y + d[2], z = p.z}
+  local key = getTileKey(dest)
+  if config.blockedTiles[key] or blockedScanTries[key] or isInAwkAvoidRadius(dest) then return end
+  local tile = g_map.getTile(dest)
+  if isTilePathable(tile) and not occupied(tile) then return dest end
+end
 
-    local isTempBlocked = (blockedScanTries[key] and blockedScanTries[key] > 0)
-    local isPermBlocked = (config.blockedTiles[key] == true)
-    local isHouse = (uninvitedHouseTiles[key] == true)
+local function startWalk(dest, dirs)
+  route, routeIndex = dirs, 1
+  currentTarget = copyPosition(dest)
+  lastPosTime = getTimeMs()
+  local accepted
+  if #dirs == 1 and type(walk) == "function" then
+    -- A manual step can be queued, so nil still needs a progress check.
+    accepted = walk(dirs[1])
+  else
+    -- Use the checked path directly instead of calculating another one.
+    accepted = autoWalk(dirs)
+  end
+  if not currentTarget then return end
+  if accepted == false then
+    rejectStep()
+    currentTarget = nil
+    stuckStreak = stuckStreak + 1
+    currentStatus = "Walk rejected"
+  else
+    currentStatus = "Starting walk"
+  end
+  delay(config.speed or 350)
+end
 
-    if not isPermBlocked and not isTempBlocked and not isHouse and not isInAwkAvoidRadius(tPos) then
-      local tile = g_map.getTile(tPos)
-      if tile and isTilePathable(tile) and not occupied(tile) then
-        local path = findPath(p, tPos, 3, {ignoreCreatures = true, ignoreNonPathable = ignoreNonPath})
-        if path and #path > 0 then
-          local dist = math.abs(d.dx) + math.abs(d.dy)
-          local vTime = visitedTiles[key] or 0
-          local score = 0
-
-          if vTime == 0 then
-            score = 1000 -- Unvisited neighbor is top priority
-          else
-            score = nowSec - vTime -- Older visited tile is preferred over just-stepped-on tile
-          end
-
-          -- Prefer distance 1 over distance 2 for unblocking
-          score = score - (dist * 10)
-
-          -- Momentum alignment
-          if lastMoveVector then
-            if (lastMoveVector.x > 0 and d.dx > 0) or (lastMoveVector.x < 0 and d.dx < 0) then
-              score = score + 15
-            end
-            if (lastMoveVector.y > 0 and d.dy > 0) or (lastMoveVector.y < 0 and d.dy < 0) then
-              score = score + 15
-            end
-          end
-
-          if score > bestScore then
-            bestScore = score
-            bestTile = tPos
-          end
-        end
+local function tryNeighbor(p)
+  local best, direction, bestScore = nil, nil, -math.huge
+  for dir = 0, 7 do
+    local dest = freeStep(p, dir)
+    if dest then
+      local visited = visitedTiles[getTileKey(dest)]
+      local score = visited and (os.time() - visited) or 1000
+      if dir >= 4 then score = score - 10 end
+      if score > bestScore then
+        best, direction, bestScore = dest, dir, score
       end
     end
   end
-
-  return bestTile
+  if not best then return false end
+  startWalk(best, {direction})
+  return true
 end
 
 -- Scans candidates around player
@@ -377,15 +378,6 @@ local function scanCandidates(p, scanRange, stuck)
   local useMomentum = config.momentum
   local frontierMode = config.frontierMode ~= false
   local maxRangeSq = scanRange * scanRange
-
-  -- Age out blocked scan tries across each scan cycle
-  for k, tries in pairs(blockedScanTries) do
-    if tries > 1 then
-      blockedScanTries[k] = tries - 1
-    else
-      blockedScanTries[k] = nil
-    end
-  end
 
   for dx = -scanRange, scanRange do
     for dy = -scanRange, scanRange do
@@ -907,7 +899,10 @@ settingsWindow.clearBlocked.onClick = function()
 end
 
 settingsWindow.unstuckBtn.onClick = function()
-  if currentTarget then stopCurrentWalk() end
+  if currentTarget then
+    rejectStep()
+    stopCurrentWalk()
+  end
   currentTarget = nil
   lastPosTime = getTimeMs()
   stuckStreak = 2
@@ -973,6 +968,7 @@ every(200, function()
   -- Handle floor transitions
   if currentFloor ~= p.z then
     currentFloor = p.z
+    route, retryAfter = nil, {}
     lastMarkedPos, lastMoveVector, stuckStreak = nil, nil, 0
     clearAllTileTexts()
     currentTarget = nil
@@ -1012,6 +1008,17 @@ every(200, function()
     end
     lastPos = copyPosition(p)
     lastPosTime = nowMs
+    retryAfter = {}
+    if route and currentTarget then
+      -- A macro tick can span several steps. Match the observed position.
+      local x, y = 0, 0
+      while routeIndex <= #route do
+        local d = offsets[route[routeIndex]]
+        x, y = x + d[1], y + d[2]
+        routeIndex = routeIndex + 1
+        if x == lastMoveVector.x and y == lastMoveVector.y then break end
+      end
+    end
     stuckStreak = 0
   end
 
@@ -1025,10 +1032,11 @@ every(200, function()
   if currentTarget then
     local elapsedStill = nowMs - lastPosTime
     if elapsedStill < 2000 then
-      currentStatus = "Walking"
+      currentStatus = routeIndex == 1 and "Starting walk" or "Walking"
       return
     else
       -- 2.0s without moving while trying to walk = stuck
+      rejectStep()
       stopCurrentWalk()
       currentStatus = "Stuck detected"
       local key = getTileKey(currentTarget)
@@ -1041,27 +1049,23 @@ every(200, function()
       currentTarget = nil
       stuckStreak = stuckStreak + 1
       lastPosTime = nowMs
+      return -- let the stop command settle before the next step
     end
   end
 
-  -- Select next destination
-  local isStuck = (stuckStreak > 0)
+  -- Age temporary blocks once per decision, including recovery attempts.
+  for key, tries in pairs(blockedScanTries) do
+    if tries > 1 then
+      blockedScanTries[key] = tries - 1
+    else
+      blockedScanTries[key] = nil
+    end
+  end
+  if stuckStreak > 0 and tryNeighbor(p) then return end
+
+  local isStuck = stuckStreak > 0
   local scanRange = isStuck and 5 or (config.range or 14)
-  currentStatus = isStuck and ("Unstucking (try " .. stuckStreak .. ")") or "Scanning"
-
-  -- If stuck multiple times in a row, step into an adjacent free walkable tile to wiggle loose
-  if stuckStreak >= 2 then
-    local unblockTile = findNearestUnblockTile(p)
-    if unblockTile then
-      lastPosTime = getTimeMs()
-      currentTarget = copyPosition(unblockTile)
-      currentStatus = "Unblocking"
-      autoWalk(unblockTile, 3, {ignoreCreatures = true, ignoreNonPathable = config.ignoreNonPathable})
-      delay(config.speed or 350)
-      return
-    end
-  end
-
+  currentStatus = "Scanning"
   local candidates = scanCandidates(p, scanRange, isStuck)
 
   -- Fallback 1: if no candidates found in range, try expanding scan radius
@@ -1070,38 +1074,19 @@ every(200, function()
     candidates = scanCandidates(p, scanRange, true)
   end
 
-  -- Fallback 2: if still no candidates, do NOT stand still! Step onto the nearest pathable tile around (even if timing)
-  if #candidates == 0 then
-    local unblockTile = findNearestUnblockTile(p)
-    if unblockTile then
-      lastPosTime = getTimeMs()
-      currentTarget = copyPosition(unblockTile)
-      currentStatus = "Unblocking choke"
-      autoWalk(unblockTile, 3, {
-        ignoreCreatures = true,
-        ignoreNonPathable = config.ignoreNonPathable
-      })
-      delay(config.speed or 350)
-      return
-    end
-    currentStatus = "No candidates in range"
-    return
-  end
-
   table.sort(candidates, function(a, b) return a.score > b.score end)
 
-  local bestTile = nil
-  local checks = math.min(#candidates, 10)
-  for i = 1, checks do
+  for i = 1, math.min(#candidates, 10) do
     local cand = candidates[i]
-    local path = findPath(p, cand.pos, scanRange, {
-      ignoreCreatures = true,
+    local dirs = findPath(p, cand.pos, scanRange * 2, {
+      ignoreCreatures = false,
       ignoreNonPathable = config.ignoreNonPathable
     })
-    if path and #path > 0 then
-      bestTile = cand.pos
-      -- Only reaching the destination clears earlier movement failures.
-      break
+    if dirs and #dirs > 0 then
+      if freeStep(p, dirs[1]) then
+        startWalk(cand.pos, dirs)
+        return
+      end
     else
       -- Failed pathfinding: count attempt
       local fails = (pathFailCounts[cand.key] or 0) + 1
@@ -1114,32 +1099,8 @@ every(200, function()
     end
   end
 
-  if bestTile then
-    lastPosTime = getTimeMs()
-    currentTarget = copyPosition(bestTile)
-    currentStatus = "Exploring"
-    autoWalk(bestTile, scanRange, {
-      ignoreCreatures = true,
-      ignoreNonPathable = config.ignoreNonPathable
-    })
-    delay(config.speed or 350)
-  else
-    -- Fallback 3: candidates existed but none could be pathfound to.
-    -- Unblock immediately by stepping onto the nearest pathable tile around!
-    local unblockTile = findNearestUnblockTile(p)
-    if unblockTile then
-      lastPosTime = getTimeMs()
-      currentTarget = copyPosition(unblockTile)
-      currentStatus = "Unblocking to neighbor"
-      autoWalk(unblockTile, 3, {
-        ignoreCreatures = true,
-        ignoreNonPathable = config.ignoreNonPathable
-      })
-      delay(config.speed or 350)
-    else
-      currentStatus = "Pathfinding failed"
-      currentTarget = nil
-    end
+  if not tryNeighbor(p) then
+    currentStatus = "No free path"
   end
 end)
 
@@ -1182,6 +1143,7 @@ onTextMessage(function(mode, text)
                     or lowText:find("cannot walk")
 
   if isHouseMsg or isBlockedMsg then
+    rejectStep()
     stopCurrentWalk()
 
     local p = pos()
