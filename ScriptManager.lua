@@ -1,5 +1,9 @@
 setDefaultTab('main')
+if script_bot and script_bot.autoexplorerv2_stop then
+  script_bot.autoexplorerv2_stop()
+end
 script_bot = {}
+local managerInstance = script_bot
 script_path = '/scripts_storage/'
 script_path_json = script_path .. player:getName() .. '.json'
 
@@ -69,8 +73,13 @@ function script_bot.readFileContents()
   end
 end
 
+-- Fall back to the known good revision only when a cache returns the
+-- old Explorer that calls next(), which is unavailable in Evolisca.
+local explorerFallback = "https://raw.githubusercontent.com/" .. githubRepo ..
+  "/067cb3f61554d6de5e1eca3d994b9b8f7493d300/autoexplorerv2.lua"
 local pendingLoads = {}
 function script_bot.loadRemoteScript(url)
+  if script_bot ~= managerInstance then return end
   if not modules.corelib or not modules.corelib.HTTP then return end
   
   if not script_bot.loadedScripts then script_bot.loadedScripts = {} end
@@ -80,11 +89,24 @@ function script_bot.loadRemoteScript(url)
 
   -- Keep the catalog URL stable for pending loads and stop hooks.
   local downloadUrl = url
-  if url:match("/autoexplorerv2%.lua$") then
+  local explorer = url:match("/autoexplorerv2%.lua$")
+  if explorer then
     downloadUrl = url .. "?refresh=" .. tostring(now) .. "-" .. math.random(100000, 999999)
   end
-  modules.corelib.HTTP.get(downloadUrl, function(script)
-    if pendingLoads[url] ~= request then return end
+  local function receive(script, problem)
+    if script_bot ~= managerInstance or pendingLoads[url] ~= request then return end
+    if explorer and (not script or script == "" or (problem and problem ~= "") or
+        script:find("next(retryAfter)", 1, true)) then
+      if not request.retried then
+        request.retried = true
+        print("[Auto Explorer] Retrying with revision 067cb3f.")
+        modules.corelib.HTTP.get(explorerFallback, receive)
+        return
+      end
+      pendingLoads[url] = nil
+      print("[Auto Explorer] Could not load a compatible copy. Try Refresh.")
+      return
+    end
     pendingLoads[url] = nil
     if script and script ~= "" then
       local status, err = pcall(function()
@@ -94,11 +116,15 @@ function script_bot.loadRemoteScript(url)
         print("Error loading script:", err)
       else
         script_bot.loadedScripts[url] = script
+        if explorer then
+          print("[Auto Explorer] Loaded " .. (request.retried and "067cb3f" or "main") .. " (compatibility check passed).")
+        end
         local cleanName = url:match("([^/]+)$"):gsub("%.lua$", "")
         script_bot[cleanName .. "_enabled"] = true
       end
     end
-  end)
+  end
+  modules.corelib.HTTP.get(downloadUrl, receive)
 end
 
 function script_bot.unloadScript(url)
@@ -648,6 +674,7 @@ function script_bot.fetchFromGithub(manual)
   requestNumber = requestNumber + 1
   local url = webhook .. '?refresh=' .. tostring(now) .. '-' .. requestNumber .. '-' .. math.random(100000, 999999)
   modules.corelib.HTTP.get(url, function(data, err)
+    if script_bot ~= managerInstance then return end
     busy = false
     window.refreshButton:setEnabled(true)
     local ok, result = pcall(json.decode, data or '')
