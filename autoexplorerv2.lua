@@ -312,21 +312,46 @@ local offsets = {
 }
 local route, routeIndex
 local retryAfter = {}
+-- The heatmap marks a whole radius. Keep actual footsteps separately,
+-- newest first, so a sidestep doesn't immediately send us back.
+local trail = {}
+
+local function recentStep(key)
+  for i, previous in ipairs(trail) do
+    if previous == key then return i end
+  end
+end
+
+local function stepPosition(p, dir)
+  local d = offsets[dir]
+  return {x = p.x + d[1], y = p.y + d[2], z = p.z}
+end
 
 local function rejectStep()
   local dir = route and route[routeIndex]
-  if dir then retryAfter[dir] = getTimeMs() + 4000 end
+  if dir and lastPos then
+    retryAfter[getTileKey(stepPosition(lastPos, dir))] = getTimeMs() + 4000
+  end
   route = nil
 end
 
 local function freeStep(p, dir)
-  local d = offsets[dir]
-  if not d or (retryAfter[dir] or 0) > getTimeMs() then return end
-  local dest = {x = p.x + d[1], y = p.y + d[2], z = p.z}
+  if not offsets[dir] then return end
+  local dest = stepPosition(p, dir)
   local key = getTileKey(dest)
+  if (retryAfter[key] or 0) > getTimeMs() then return end
   if config.blockedTiles[key] or blockedScanTries[key] or isInAwkAvoidRadius(dest) then return end
   local tile = g_map.getTile(dest)
   if isTilePathable(tile) and not occupied(tile) then return dest end
+end
+
+local function crossesFailedTile(p, dirs)
+  if not next(retryAfter) then return false end
+  for _, dir in ipairs(dirs) do
+    p = stepPosition(p, dir)
+    if retryAfter[getTileKey(p)] then return true end
+  end
+  return false
 end
 
 local function startWalk(dest, dirs)
@@ -353,13 +378,18 @@ local function startWalk(dest, dirs)
   delay(config.speed or 350)
 end
 
-local function tryNeighbor(p)
+local function tryNeighbor(p, allowBacktrack)
   local best, direction, bestScore = nil, nil, -math.huge
   for dir = 0, 7 do
     local dest = freeStep(p, dir)
-    if dest then
+    local age = dest and recentStep(getTileKey(dest))
+    -- If A -> B -> A already happened, wait for an exit instead of
+    -- repeating B. A longer route through B can still lead us out.
+    local repeatsPair = age == 1 and trail[2] == getTileKey(p)
+    if dest and not repeatsPair and (not age or allowBacktrack) then
       local visited = visitedTiles[getTileKey(dest)]
       local score = visited and (os.time() - visited) or 1000
+      if age then score = -1000 + age * 20 end
       if dir >= 4 then score = score - 10 end
       if score > bestScore then
         best, direction, bestScore = dest, dir, score
@@ -872,6 +902,7 @@ for _, key in ipairs({"momentum", "frontierMode", "avoidPz", "ignoreNonPathable"
 end
 
 settingsWindow.resetHeatmap.onClick = function()
+  trail, retryAfter = {}, {}
   visitedTiles = {}
   lastMarkedPos = nil
   uninvitedHouseTiles = {}
@@ -886,6 +917,7 @@ settingsWindow.resetHeatmap.onClick = function()
 end
 
 settingsWindow.clearBlocked.onClick = function()
+  retryAfter = {}
   config.blockedTiles = {}
   uninvitedHouseTiles = {}
   config.houses = uninvitedHouseTiles
@@ -916,6 +948,7 @@ ui.title.onClick = function(widget)
   widget:setOn(config.enabled)
   saveSettings()
   if not config.enabled then
+    trail, retryAfter = {}, {}
     currentTarget = nil
     currentStatus = "Disabled"
     clearAllTileTexts()
@@ -968,7 +1001,7 @@ every(200, function()
   -- Handle floor transitions
   if currentFloor ~= p.z then
     currentFloor = p.z
-    route, retryAfter = nil, {}
+    route, retryAfter, trail = nil, {}, {}
     lastMarkedPos, lastMoveVector, stuckStreak = nil, nil, 0
     clearAllTileTexts()
     currentTarget = nil
@@ -1004,11 +1037,12 @@ every(200, function()
   -- Track progress
   if not lastPos or getDistanceBetween(p, lastPos) >= 1 then
     if lastPos then
+      table.insert(trail, 1, getTileKey(lastPos))
+      if #trail > 8 then table.remove(trail) end
       lastMoveVector = {x = p.x - lastPos.x, y = p.y - lastPos.y}
     end
     lastPos = copyPosition(p)
     lastPosTime = nowMs
-    retryAfter = {}
     if route and currentTarget then
       -- A macro tick can span several steps. Match the observed position.
       local x, y = 0, 0
@@ -1061,10 +1095,12 @@ every(200, function()
       blockedScanTries[key] = nil
     end
   end
-  if stuckStreak > 0 and tryNeighbor(p) then return end
+  for key, untilMs in pairs(retryAfter) do
+    if untilMs <= nowMs then retryAfter[key] = nil end
+  end
 
   local isStuck = stuckStreak > 0
-  local scanRange = isStuck and 5 or (config.range or 14)
+  local scanRange = config.range or 14
   currentStatus = "Scanning"
   local candidates = scanCandidates(p, scanRange, isStuck)
 
@@ -1076,6 +1112,7 @@ every(200, function()
 
   table.sort(candidates, function(a, b) return a.score > b.score end)
 
+  local escapeTarget, escapeDirs
   for i = 1, math.min(#candidates, 10) do
     local cand = candidates[i]
     local dirs = findPath(p, cand.pos, scanRange * 2, {
@@ -1083,9 +1120,16 @@ every(200, function()
       ignoreNonPathable = config.ignoreNonPathable
     })
     if dirs and #dirs > 0 then
-      if freeStep(p, dirs[1]) then
-        startWalk(cand.pos, dirs)
-        return
+      local first = freeStep(p, dirs[1])
+      if first and not recentStep(cand.key) and not crossesFailedTile(p, dirs) then
+        if not recentStep(getTileKey(first)) then
+          startWalk(cand.pos, dirs)
+          return
+        end
+        -- Save a route out of a dead end while searching for a fresh turn.
+        if not escapeDirs then
+          escapeTarget, escapeDirs = cand.pos, dirs
+        end
       end
     else
       -- Failed pathfinding: count attempt
@@ -1099,8 +1143,11 @@ every(200, function()
     end
   end
 
-  if not tryNeighbor(p) then
-    currentStatus = "No free path"
+  if tryNeighbor(p, false) then return end
+  if escapeDirs then
+    startWalk(escapeTarget, escapeDirs)
+  elseif not tryNeighbor(p, true) then
+    currentStatus = "Waiting for an exit"
   end
 end)
 
