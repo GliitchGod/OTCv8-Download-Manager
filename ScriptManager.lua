@@ -78,7 +78,12 @@ function script_bot.loadRemoteScript(url)
   local request = {}
   pendingLoads[url] = request
 
-  modules.corelib.HTTP.get(url, function(script)
+  -- Keep the catalog URL stable for pending loads and stop hooks.
+  local downloadUrl = url
+  if url:match("/autoexplorerv2%.lua$") then
+    downloadUrl = url .. "?refresh=" .. tostring(now) .. "-" .. math.random(100000, 999999)
+  end
+  modules.corelib.HTTP.get(downloadUrl, function(script)
     if pendingLoads[url] ~= request then return end
     pendingLoads[url] = nil
     if script and script ~= "" then
@@ -126,7 +131,18 @@ function script_bot.unloadScript(url)
   
 end
 
-function script_bot.reloadEnabledScripts()
+function script_bot.reloadEnabledScripts(previous)
+  -- Auto Explorer owns a stop hook, so Refresh can retire its old timers
+  -- even when the catalog has changed the script URL.
+  if previous then
+    for _, categoryList in pairs(previous) do
+      for _, item in pairs(categoryList) do
+        if item.enabled and item.url:match("/autoexplorerv2%.lua$") then
+          script_bot.unloadScript(item.url)
+        end
+      end
+    end
+  end
   for _, categoryList in pairs(script_manager._cache) do
     for _, scriptData in pairs(categoryList) do
       if scriptData.enabled then
@@ -615,7 +631,7 @@ function script_bot.onLoading(previous)
   if not navigation[selected] then selected = 'all' end
   window.managerTitle:setText('Community Scripts  /  v' .. tostring(script_manager.actualVersion))
   render()
-  script_bot.reloadEnabledScripts()
+  script_bot.reloadEnabledScripts(previous)
 end
 
 function script_bot.fetchFromGithub(manual)
