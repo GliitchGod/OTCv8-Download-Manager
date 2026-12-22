@@ -1,4 +1,3 @@
--- Auto Explorer V2 by Kratos
 setDefaultTab("main")
 
 if script_bot and script_bot.autoexplorerv2_stop then
@@ -69,7 +68,6 @@ local function every(interval, callback)
   if timer then table.insert(timers, timer) end
 end
 
--- State and Memory
 local visitedTiles = {}
 local uninvitedHouseTiles = config.houses
 local awkEffectPositions = {}
@@ -195,14 +193,14 @@ end
 local function countNearbyMonsters(p, maxDist)
   local count = 0
   for _, creature in ipairs(getSpectators()) do
-    if creature:isMonster() and getDistanceBetween(p, creature:getPosition()) <= maxDist then
+    local at = creature:isMonster() and creature:getPosition()
+    if at and at.z == p.z and getDistanceBetween(p, at) <= maxDist then
       count = count + 1
     end
   end
   return count
 end
 
--- Inspects client .dat ThingType attributes via C++ g_things binding
 local function isItemDatNonPathable(id, ignoreNonPathable)
   local cacheKey = id * 2 + (ignoreNonPathable and 1 or 0)
   local cached = datNonPathableCache[cacheKey]
@@ -232,7 +230,6 @@ local function isItemDatNonPathable(id, ignoreNonPathable)
   return isNonPath
 end
 
--- Checks if a tile is pathable using native C++ methods, avoided items, and client .dat attributes
 local function isTilePathable(tile)
   if not tile then return false end
   local ground = tile:getGround()
@@ -240,12 +237,10 @@ local function isTilePathable(tile)
 
   local ignoreNonPath = config.ignoreNonPathable == true
 
-  -- 1. Native C++ Tile::isWalkable() (handles elevations, solid walls, mountains)
   if not tile:isWalkable() then
     return false
   end
 
-  -- 2. Native C++ Tile::isPathable() from client .dat
   if not ignoreNonPath and tile.isPathable then
     local ok, pathable = pcall(function() return tile:isPathable() end)
     if ok and pathable == false then
@@ -253,17 +248,14 @@ local function isTilePathable(tile)
     end
   end
 
-  -- 3. House check
   if isTileHouse(tile) then
     return false
   end
 
-  -- 4. Protection zone check
   if config.avoidPz and isTileProtectionZone(tile) then
     return false
   end
 
-  -- 5. Inspect items against avoided items list, hard blacklists, and client .dat attributes
   local items = tile:getItems()
   if items then
     for i = 1, #items do
@@ -277,7 +269,6 @@ local function isTilePathable(tile)
     end
   end
 
-  -- Check ground item ThingType
   local groundId = ground:getId()
   if hardBlacklistIds[groundId] or avoidItemLookup[groundId] or isItemDatNonPathable(groundId, ignoreNonPath) then
     return false
@@ -305,15 +296,13 @@ local function occupied(tile)
   return tile.getTopCreature and tile:getTopCreature() ~= nil
 end
 
--- OTCv8 direction codes, starting with North = 0.
 local offsets = {
-  [0] = {0,-1}, {1,0}, {0,1}, {-1,0},
-  {1,-1}, {1,1}, {-1,1}, {-1,-1}
+  [0] = {0,-1}, {1,0}, {0,1}, {-1,0}
+
 }
 local route, routeIndex
 local retryAfter = {}
--- The heatmap marks a whole radius. Keep actual footsteps separately,
--- newest first, so a sidestep doesn't immediately send us back.
+
 local trail = {}
 
 local function recentStep(key)
@@ -327,12 +316,24 @@ local function stepPosition(p, dir)
   return {x = p.x + d[1], y = p.y + d[2], z = p.z}
 end
 
-local function rejectStep()
-  local dir = route and route[routeIndex]
-  if dir and lastPos then
-    retryAfter[getTileKey(stepPosition(lastPos, dir))] = getTimeMs() + 4000
+local nextDecision = 0
+local function syncRoute(p)
+  if not route or not currentTarget or not lastPos or not p or lastPos.z ~= p.z then return end
+  local cursor = lastPos
+  for i = routeIndex, #route + 1 do
+    if cursor.x == p.x and cursor.y == p.y then return i end
+    if route[i] then cursor = stepPosition(cursor, route[i]) end
   end
+end
+
+local function rejectStep()
+  local p = pos()
+  local i = syncRoute(p)
+  local key = i and route[i] and getTileKey(stepPosition(p, route[i]))
+  if key then retryAfter[key] = getTimeMs() + 4000 end
   route = nil
+  nextDecision = getTimeMs() + 200
+  return key
 end
 
 local function freeStep(p, dir)
@@ -345,12 +346,13 @@ local function freeStep(p, dir)
   if isTilePathable(tile) and not occupied(tile) then return dest end
 end
 
-local function crossesFailedTile(p, dirs)
-  for _, dir in ipairs(dirs) do
-    p = stepPosition(p, dir)
-    if retryAfter[getTileKey(p)] then return true end
+local function routeClear(p, first)
+  if not first then return false end
+  for i = first, #route do
+    p = freeStep(p, route[i])
+    if not p then return false end
   end
-  return false
+  return true
 end
 
 local function startWalk(dest, dirs)
@@ -359,10 +361,10 @@ local function startWalk(dest, dirs)
   lastPosTime = getTimeMs()
   local accepted
   if #dirs == 1 and type(walk) == "function" then
-    -- A manual step can be queued, so nil still needs a progress check.
+
     accepted = walk(dirs[1])
   else
-    -- Use the checked path directly instead of calculating another one.
+
     accepted = autoWalk(dirs)
   end
   if not currentTarget then return end
@@ -374,125 +376,71 @@ local function startWalk(dest, dirs)
   else
     currentStatus = "Starting walk"
   end
-  delay(config.speed or 350)
+  nextDecision = getTimeMs() + config.speed
 end
 
-local function tryNeighbor(p, allowBacktrack)
-  local best, direction, bestScore = nil, nil, -math.huge
-  for dir = 0, 7 do
-    local dest = freeStep(p, dir)
-    local age = dest and recentStep(getTileKey(dest))
-    -- If A -> B -> A already happened, wait for an exit instead of
-    -- repeating B. A longer route through B can still lead us out.
-    local repeatsPair = age == 1 and trail[2] == getTileKey(p)
-    if dest and not repeatsPair and (not age or allowBacktrack) then
-      local visited = visitedTiles[getTileKey(dest)]
-      local score = visited and (os.time() - visited) or 1000
-      if age then score = -1000 + age * 20 end
-      if dir >= 4 then score = score - 10 end
-      if score > bestScore then
-        best, direction, bestScore = dest, dir, score
-      end
-    end
-  end
-  if not best then return false end
-  startWalk(best, {direction})
-  return true
-end
+local function planRoute(p)
+  local radius = config.range
+  local start = getTileKey(p)
+  local seen = {[start] = true}
+  local queue = {{pos = p, depth = 0}}
+  local head, best, bestScore = 1, nil, -math.huge
+  local stamp = os.time()
+  while head <= #queue do
+    local node = queue[head]
+    head = head + 1
+    for dir = 0, 3 do
+      local dest = stepPosition(node.pos, dir)
+      local key = getTileKey(dest)
+      if not seen[key] then
+        seen[key] = true
+        local dx, dy = dest.x - p.x, dest.y - p.y
+        local sq = dx * dx + dy * dy
+        if sq <= radius * radius and freeStep(node.pos, dir) then
+          local child = {pos=dest, parent=node, dir=dir, depth=node.depth+1,
+                         first=node.first or key}
+          queue[#queue+1] = child
+          local age = recentStep(key)
 
--- Scans candidates around player
-local function scanCandidates(p, scanRange, stuck)
-  local candidates = {}
-  local nowSec = os.time()
-  local useMomentum = config.momentum
-  local frontierMode = config.frontierMode ~= false
-  local maxRangeSq = scanRange * scanRange
-
-  for dx = -scanRange, scanRange do
-    for dy = -scanRange, scanRange do
-      local distSq = dx * dx + dy * dy
-      -- Check any tile within scan radius except player's exact current tile (dx~=0 or dy~=0)
-      if distSq <= maxRangeSq and (dx ~= 0 or dy ~= 0) then
-        local tPos = {x = p.x + dx, y = p.y + dy, z = p.z}
-        local key = getTileKey(tPos)
-
-        local isTempBlocked = (blockedScanTries[key] and blockedScanTries[key] > 0)
-        local isPermanentlyBlocked = (config.blockedTiles[key] == true)
-        local isHouse = (uninvitedHouseTiles[key] == true)
-
-        -- Only skip if manually blocked, house, or currently blocked for remaining tries
-        if not isTempBlocked and not isPermanentlyBlocked and not isHouse
-           and not isInAwkAvoidRadius(tPos) then
-          local tile = g_map.getTile(tPos)
-          if tile and isTilePathable(tile) then
-            -- Destination must not currently be occupied by creatures
-            if not occupied(tile) then
-              local dist = math.sqrt(distSq)
-              local score = 0
-
-              -- 1. Visited penalty / decay
-              local vTime = visitedTiles[key] or 0
-              if vTime == 0 then
-                score = score + 80 -- Unvisited: top exploration value
-              else
-                local elapsed = nowSec - vTime
-                if elapsed < 120 then
-                  score = score - (120 - elapsed) * 2.5
-                else
-                  score = score + 10
-                end
+          if not (age == 1 and trail[2] == start) then
+            local visited = visitedTiles[key]
+            local score = visited and math.min(120, stamp-visited)*2 or 320
+            if config.frontierMode then
+              for n=0,3 do
+                local near = stepPosition(dest,n)
+                if not visitedTiles[getTileKey(near)] then score = score + 15 end
               end
-
-              -- 2. Frontier detection (bonus for unvisited neighbors)
-              if frontierMode then
-                local unvisitedNeighbors = 0
-                local nDirs = {{1,0}, {-1,0}, {0,1}, {0,-1}}
-                for _, d in ipairs(nDirs) do
-                  local nKey = (tPos.x + d[1]) .. "," .. (tPos.y + d[2]) .. "," .. tPos.z
-                  if not visitedTiles[nKey] then
-                    unvisitedNeighbors = unvisitedNeighbors + 1
-                  end
-                end
-                score = score + (unvisitedNeighbors * 15)
-              end
-
-              -- 3. Distance weighting
-              if stuck then
-                score = score + (scanRange - dist) * 4
-              else
-                score = score + (dist * 1.5)
-              end
-
-              -- 4. Momentum bonus
-              if useMomentum and lastMoveVector and not stuck then
-                local tdx = tPos.x - p.x
-                local tdy = tPos.y - p.y
-                if (lastMoveVector.x > 0 and tdx > 0) or (lastMoveVector.x < 0 and tdx < 0) then
-                  score = score + 12
-                end
-                if (lastMoveVector.y > 0 and tdy > 0) or (lastMoveVector.y < 0 and tdy < 0) then
-                  score = score + 12
-                end
-              end
-
-              -- 5. Soft penalty if it previously had a single failure
-              local prevFails = pathFailCounts[key] or 0
-              if prevFails > 0 then
-                score = score - (prevFails * 20)
-              end
-
-              -- 6. Tie breaker
-              score = score + math.random(-2, 2)
-
-              table.insert(candidates, {pos = tPos, score = score, key = key})
             end
+            local dist = math.sqrt(sq)
+            score = score + dist*2 - child.depth - 20*(pathFailCounts[key] or 0)
+            if age then score = score - 180 + age*8 end
+            if recentStep(child.first) then score = score - 35 end
+            if stuckStreak > 0 then
+              score = score - child.depth*4
+            elseif config.momentum and lastMoveVector then
+              if dx*lastMoveVector.x > 0 then score = score + 12 end
+              if dy*lastMoveVector.y > 0 then score = score + 12 end
+            end
+            if score > bestScore then best, bestScore = child, score end
           end
         end
       end
     end
   end
+  if not best then return end
+  local dirs, cursor = {}, best
+  while cursor.parent do
+    dirs[cursor.depth] = cursor.dir
+    cursor = cursor.parent
+  end
 
-  return candidates
+  if #dirs > 16 then
+    local finish = p
+    for i=1,16 do finish = stepPosition(finish,dirs[i]) end
+    for i=#dirs,17,-1 do dirs[i]=nil end
+    return finish, dirs
+  end
+  return best.pos, dirs
 end
 
 local function pruneMemory()
@@ -504,289 +452,448 @@ local function pruneMemory()
   end
 end
 
--- ==================== UI DEFINITIONS ====================
-
 g_ui.loadUIFromString([[
 AvoidItemWidget < BotItem
-  size: 24 24
+  size: 32 32
   padding: 0
   focusable: false
 
 AutoExplorerSettings < MainWindow
-  !text: tr('Auto Explorer Settings')
-  size: 350 425
+  text: Auto Explorer
+  size: 430 462
   @onEscape: self:hide()
 
   FlatPanel
     id: statusBox
-    anchors.top: parent.top
     anchors.left: parent.left
     anchors.right: parent.right
+    anchors.top: parent.top
     height: 58
-    margin-top: 1
-    padding: 5
+    padding: 6
+
+    Button
+      id: runBtn
+      anchors.right: parent.right
+      anchors.top: parent.top
+      size: 76 22
+      text: Start
 
     Label
       id: lblStatus
-      anchors.top: parent.top
       anchors.left: parent.left
-      anchors.right: parent.right
-      text: Status: Idle
-      color: #dfdfdf
+      anchors.right: runBtn.left
+      anchors.top: parent.top
+      margin-right: 8
+      height: 15
+      text: Idle
 
     Label
       id: lblTarget
-      anchors.top: prev.bottom
       anchors.left: parent.left
-      anchors.right: parent.right
-      margin-top: 2
-      text: Target: None
-      color: #99ff99
+      anchors.right: runBtn.left
+      anchors.top: lblStatus.bottom
+      margin-top: 1
+      margin-right: 8
+      height: 15
+      text: Destination: None
 
     Label
       id: lblStats
-      anchors.top: prev.bottom
       anchors.left: parent.left
       anchors.right: parent.right
-      margin-top: 2
+      anchors.top: lblTarget.bottom
+      margin-top: 1
+      height: 15
       text: Visited: 0 | Blocked: 0 | Houses: 0
-      color: #aaaaaa
 
-  FlatPanel
-    id: settingsBox
+  Label
+    id: movement
+    anchors.left: parent.left
     anchors.top: statusBox.bottom
+    margin-top: 8
+    width: 120
+    height: 20
+    text: Movement
+
+  Button
+    id: defaultsBtn
+    anchors.right: parent.right
+    anchors.top: statusBox.bottom
+    margin-top: 6
+    size: 112 20
+    text: Reset defaults
+    tooltip: Restore the four movement numbers only.
+
+  Panel
+    id: settingsBox
     anchors.left: parent.left
     anchors.right: parent.right
-    height: 110
-    margin-top: 5
-    padding: 6
+    anchors.top: movement.bottom
+    margin-top: 4
+    height: 104
 
     Label
-      id: lblSpeed
-      anchors.top: parent.top
+      id: labelspeed
       anchors.left: parent.left
-      text: Step Delay (ms):
+      anchors.top: parent.top
       margin-top: 2
+      width: 220
+      height: 20
+      text: Route delay (ms)
+      tooltip: Minimum time between new routes.
+
+    Button
+      id: morespeed
+      anchors.right: parent.right
+      anchors.top: parent.top
+      size: 24 22
+      text: +
 
     BotTextEdit
       id: speed
+      anchors.right: morespeed.left
       anchors.top: parent.top
-      anchors.right: parent.right
-      width: 65
-      height: 18
+      margin-right: 4
+      size: 62 22
+      text-align: center
+
+    Button
+      id: lessspeed
+      anchors.right: speed.left
+      anchors.top: parent.top
+      margin-right: 4
+      size: 24 22
+      text: -
 
     Label
-      id: lblRange
-      anchors.top: lblSpeed.bottom
+      id: labelrange
       anchors.left: parent.left
-      text: Scan Radius (sqm):
-      margin-top: 8
+      anchors.top: speed.bottom
+      margin-top: 6
+      width: 220
+      height: 20
+      text: Scan radius (tiles)
+      tooltip: How far to look for a destination.
+
+    Button
+      id: morerange
+      anchors.right: parent.right
+      anchors.top: speed.bottom
+      margin-top: 4
+      size: 24 22
+      text: +
 
     BotTextEdit
       id: range
-      anchors.top: prev.top
-      anchors.right: parent.right
-      width: 65
-      height: 18
+      anchors.right: morerange.left
+      anchors.top: speed.bottom
+      margin-top: 4
+      margin-right: 4
+      size: 62 22
+      text-align: center
+
+    Button
+      id: lessrange
+      anchors.right: range.left
+      anchors.top: speed.bottom
+      margin-top: 4
+      margin-right: 4
+      size: 24 22
+      text: -
 
     Label
-      id: lblIgnoreRadius
-      anchors.top: lblRange.bottom
+      id: labelignoreRadius
       anchors.left: parent.left
-      text: Visit Mark Radius (sqm):
-      margin-top: 8
+      anchors.top: range.bottom
+      margin-top: 6
+      width: 220
+      height: 20
+      text: Visited radius (tiles)
+      tooltip: Mark nearby tiles as explored.
+
+    Button
+      id: moreignoreRadius
+      anchors.right: parent.right
+      anchors.top: range.bottom
+      margin-top: 4
+      size: 24 22
+      text: +
 
     BotTextEdit
       id: ignoreRadius
-      anchors.top: prev.top
-      anchors.right: parent.right
-      width: 65
-      height: 18
+      anchors.right: moreignoreRadius.left
+      anchors.top: range.bottom
+      margin-top: 4
+      margin-right: 4
+      size: 62 22
+      text-align: center
+
+    Button
+      id: lessignoreRadius
+      anchors.right: ignoreRadius.left
+      anchors.top: range.bottom
+      margin-top: 4
+      margin-right: 4
+      size: 24 22
+      text: -
 
     Label
-      id: lblLure
-      anchors.top: lblIgnoreRadius.bottom
+      id: labellureCount
       anchors.left: parent.left
-      text: Lure Limit (0 = off):
-      margin-top: 8
+      anchors.top: ignoreRadius.bottom
+      margin-top: 6
+      width: 220
+      height: 20
+      text: Monster limit
+      tooltip: Pause while attacking at this count. 0 turns it off.
+
+    Button
+      id: morelureCount
+      anchors.right: parent.right
+      anchors.top: ignoreRadius.bottom
+      margin-top: 4
+      size: 24 22
+      text: +
 
     BotTextEdit
       id: lureCount
-      anchors.top: prev.top
-      anchors.right: parent.right
-      width: 65
-      height: 18
+      anchors.right: morelureCount.left
+      anchors.top: ignoreRadius.bottom
+      margin-top: 4
+      margin-right: 4
+      size: 62 22
+      text-align: center
 
-  FlatPanel
-    id: avoidBox
-    anchors.top: settingsBox.bottom
+    Button
+      id: lesslureCount
+      anchors.right: lureCount.left
+      anchors.top: ignoreRadius.bottom
+      margin-top: 4
+      margin-right: 4
+      size: 24 22
+      text: -
+
+  HorizontalSeparator
+    id: divider
     anchors.left: parent.left
     anchors.right: parent.right
-    height: 52
-    margin-top: 5
-    padding: 5
+    anchors.top: settingsBox.bottom
+    margin-top: 6
+
+  Panel
+    id: switchesBox
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.top: divider.bottom
+    margin-top: 8
+    height: 74
+
+    BotSwitch
+      id: momentum
+      anchors.left: parent.left
+      anchors.top: parent.top
+      width: 194
+      height: 22
+      text: Keep direction
+      tooltip: Favor routes that continue in the same direction.
+      text-align: center
+
+    BotSwitch
+      id: frontierMode
+      anchors.left: momentum.right
+      anchors.right: parent.right
+      anchors.top: parent.top
+      margin-left: 6
+      height: 22
+      text: Prefer new areas
+      tooltip: Favor destinations near unexplored tiles.
+      text-align: center
+
+    BotSwitch
+      id: avoidPz
+      anchors.left: parent.left
+      anchors.top: momentum.bottom
+      margin-top: 4
+      width: 194
+      height: 22
+      text: Avoid protection zones
+      tooltip: Avoid protected tiles and pause inside protection zones.
+      text-align: center
+
+    BotSwitch
+      id: ignoreNonPathable
+      anchors.left: avoidPz.right
+      anchors.right: parent.right
+      anchors.top: frontierMode.bottom
+      margin-top: 4
+      margin-left: 6
+      height: 22
+      text: Allow non-pathable tiles
+      tooltip: Relax pathing flags. Solid and excluded tiles stay blocked.
+      text-align: center
+
+    BotSwitch
+      id: showHeatmap
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: avoidPz.bottom
+      margin-top: 4
+      height: 22
+      text: Show tile labels
+      tooltip: Show visited times and blocked tiles on the map.
+      text-align: center
+
+  HorizontalSeparator
+    id: dividerAvoid
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.top: switchesBox.bottom
+    margin-top: 8
+
+  Panel
+    id: avoidBox
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.top: dividerAvoid.bottom
+    margin-top: 6
+    height: 60
 
     Label
       id: lblAvoidTitle
-      anchors.top: parent.top
       anchors.left: parent.left
-      text: Avoid Items (Drop in 1st box to add):
-      color: #dfdfdf
+      anchors.top: parent.top
+      width: 280
+      height: 18
+      text: Items to avoid
 
     Button
       id: clearAvoidBtn
-      anchors.top: parent.top
       anchors.right: parent.right
-      size: 40 16
-      text: Clear
-      color: #ffaa55
-      tooltip: Clear all avoided items
+      anchors.top: parent.top
+      size: 76 18
+      text: Clear list
+      tooltip: Remove all custom item exclusions.
 
     BotItem
       id: avoidDropSlot
-      anchors.top: lblAvoidTitle.bottom
       anchors.left: parent.left
-      margin-top: 4
-      size: 24 24
-      tooltip: Drag & Drop an item here to add to avoid list
+      anchors.top: lblAvoidTitle.bottom
+      margin-top: 5
+      size: 32 32
+      tooltip: Drop an item here to avoid it. Click a listed item to remove it.
+      virtual: true
 
-    ScrollablePanel
-      id: avoidList
-      anchors.top: prev.top
-      anchors.left: prev.right
-      anchors.right: parent.right
-      anchors.bottom: prev.bottom
+    Button
+      id: prevItems
+      anchors.left: avoidDropSlot.right
+      anchors.verticalCenter: avoidDropSlot.verticalCenter
       margin-left: 6
+      size: 22 22
+      text: <
+
+    Button
+      id: nextItems
+      anchors.right: parent.right
+      anchors.verticalCenter: avoidDropSlot.verticalCenter
+      size: 22 22
+      text: >
+
+    Panel
+      id: avoidList
+      anchors.left: prevItems.right
+      anchors.right: nextItems.left
+      anchors.top: avoidDropSlot.top
+      margin-left: 5
+      margin-right: 5
+      height: 32
       layout:
         type: horizontalBox
         spacing: 4
 
-  FlatPanel
-    id: switchesBox
-    anchors.top: avoidBox.bottom
-    anchors.left: parent.left
-    anchors.right: parent.right
-    height: 76
-    margin-top: 5
-    padding: 5
-
-    BotSwitch
-      id: momentum
-      anchors.top: parent.top
-      anchors.left: parent.left
-      width: 144
-      height: 19
-      text: Momentum
-
-    BotSwitch
-      id: frontierMode
-      anchors.top: parent.top
-      anchors.right: parent.right
-      width: 144
-      height: 19
-      text: Frontiers First
-
-    BotSwitch
-      id: avoidPz
-      anchors.top: momentum.bottom
-      anchors.left: parent.left
-      width: 144
-      height: 19
-      margin-top: 4
-      text: Avoid PZ
-
-    BotSwitch
-      id: ignoreNonPathable
-      anchors.top: frontierMode.bottom
-      anchors.right: parent.right
-      width: 144
-      height: 19
-      margin-top: 4
-      text: Ignore NonPath
-
-    BotSwitch
-      id: showHeatmap
-      anchors.top: avoidPz.bottom
-      anchors.left: parent.left
-      anchors.right: parent.right
-      height: 19
-      margin-top: 4
-      text: Show Heatmap Overlay
-
   HorizontalSeparator
-    id: sepBottom
-    anchors.bottom: close.top
+    id: dividerBottom
     anchors.left: parent.left
     anchors.right: parent.right
-    margin-bottom: 6
+    anchors.bottom: feedback.top
+    margin-bottom: 5
 
-  Button
-    id: resetHeatmap
-    anchors.bottom: parent.bottom
+  Label
+    id: feedback
     anchors.left: parent.left
-    size: 72 22
-    text: Reset
-    color: #ffaa55
-    tooltip: Reset visited memory, scan history, and learned effect avoidance
-
-  Button
-    id: clearBlocked
-    anchors.bottom: parent.bottom
-    anchors.left: prev.right
-    margin-left: 5
-    size: 72 22
-    text: Unblock
-    color: #ffaa55
-    tooltip: Clear blocked tiles, unreachable tiles, and learned effect avoidance
+    anchors.right: parent.right
+    anchors.bottom: close.top
+    margin-bottom: 6
+    height: 16
+    text: Changes save automatically.
 
   Button
     id: unstuckBtn
+    anchors.left: parent.left
     anchors.bottom: parent.bottom
-    anchors.left: prev.right
+    size: 74 22
+    text: Replan
+    tooltip: Stop this route and look for another exit.
+
+  Button
+    id: resetHeatmap
+    anchors.left: unstuckBtn.right
+    anchors.bottom: parent.bottom
     margin-left: 5
-    size: 72 22
-    text: Unstuck
-    color: #55aaff
-    tooltip: Reset current target and attempt unstuck
+    size: 90 22
+    text: Reset visits
+    tooltip: Forget visits, temporary failures and effects. Keep houses.
+
+  Button
+    id: clearBlocked
+    anchors.left: resetHeatmap.right
+    anchors.bottom: parent.bottom
+    margin-left: 5
+    size: 92 22
+    text: Clear blocks
+    tooltip: Forget blocked tiles, learned houses and effects.
 
   Button
     id: close
-    anchors.bottom: parent.bottom
     anchors.right: parent.right
-    size: 60 22
-    !text: tr('Close')
+    anchors.bottom: parent.bottom
+    size: 66 22
+    text: Close
+    tooltip: Close settings.
     @onClick: self:getParent():hide()
 ]])
 
 local ui = setupUI([[
 Panel
-  height: 20
+  height: 22
+
+  Button
+    id: setup
+    anchors.top: parent.top
+    anchors.right: parent.right
+    size: 54 20
+    text: Setup
 
   BotSwitch
     id: title
     anchors.top: parent.top
     anchors.left: parent.left
+    anchors.right: setup.left
+    margin-right: 4
+    height: 20
     text-align: center
-    width: 130
-    height: 18
-    !text: tr('Auto Explorer')
-
-  Button
-    id: setup
-    anchors.top: prev.top
-    anchors.left: prev.right
-    anchors.right: parent.right
-    margin-left: 4
-    height: 18
-    text: Setup
+    text: Auto Explorer
 ]], getTab("Main"))
 
--- Single persistent settings window
 local rootWidget = g_ui.getRootWidget()
 local settingsWindow = UI.createWindow('AutoExplorerSettings', rootWidget)
 settingsWindow:hide()
 
--- Forward declarations for avoid item list management
+local box = settingsWindow.avoidBox
+local itemPage = 1
+local function pageCount()
+  return math.max(1, math.ceil(#config.avoidItems / 8))
+end
+
 local refreshAvoidItemsList, addAvoidItem, removeAvoidItem
 
 refreshAvoidItemsList = function()
@@ -798,7 +905,12 @@ refreshAvoidItemsList = function()
   local listPanel = settingsWindow.avoidBox.avoidList
   listPanel:destroyChildren()
 
-  for _, id in ipairs(config.avoidItems) do
+  itemPage = math.min(itemPage, pageCount())
+  box.lblAvoidTitle:setText("Items to avoid (" .. #config.avoidItems .. ")    Page " .. itemPage .. " / " .. pageCount())
+  box.prevItems:setEnabled(itemPage > 1)
+  box.nextItems:setEnabled(itemPage < pageCount())
+  for i = (itemPage-1)*8 + 1, math.min(itemPage*8, #config.avoidItems) do
+    local id = config.avoidItems[i]
     local itemWidget = g_ui.createWidget('AvoidItemWidget', listPanel)
     itemWidget:setItemId(id)
     itemWidget:setTooltip("Avoid ID: " .. id .. "\nClick to remove")
@@ -817,6 +929,7 @@ addAvoidItem = function(id)
     if existingId == id then return end
   end
   table.insert(config.avoidItems, id)
+  itemPage = pageCount()
   saveSettings()
   refreshAvoidItemsList()
 end
@@ -832,20 +945,65 @@ removeAvoidItem = function(id)
   refreshAvoidItemsList()
 end
 
--- Initialize window controls once
+box.prevItems.onClick = function()
+  itemPage = math.max(1, itemPage-1)
+  refreshAvoidItemsList()
+end
+box.nextItems.onClick = function()
+  itemPage = math.min(pageCount(), itemPage+1)
+  refreshAvoidItemsList()
+end
+
+local fields = settingsWindow.settingsBox
+local fieldNames = {speed="Route delay", range="Scan radius", ignoreRadius="Visited radius", lureCount="Monster limit"}
+local prompt, expires, syncing = nil, 0, false
+local function feedback()
+  if prompt then return end
+  for key, bounds in pairs(limits) do
+    if not validated(fields[key]:getText(), bounds) then
+      settingsWindow.feedback:setText(fieldNames[key] .. " must be " .. bounds[1] .. " to " .. bounds[2] .. ". Using " .. config[key] .. ".")
+      return
+    end
+  end
+  settingsWindow.feedback:setText("Changes apply automatically.")
+end
+local function showValues()
+  syncing = true
+  for key in pairs(limits) do fields[key]:setText(tostring(config[key])) end
+  syncing = false
+  feedback()
+end
 for key, bounds in pairs(limits) do
-  local field = settingsWindow.settingsBox[key]
-  field:setText(tostring(config[key]))
+  local field = fields[key]
+  local step = key == "speed" and 50 or 1
+  field:setTooltip(fieldNames[key] .. " (" .. bounds[1] .. " to " .. bounds[2] .. ")")
   field.onTextChange = function(_, text)
+    if syncing then return end
     local value = validated(text, bounds)
     if value and value ~= config[key] then
       config[key] = value
       saveSettings()
     end
+    feedback()
   end
+  local function adjust(delta)
+    config[key] = math.max(bounds[1], math.min(bounds[2], config[key]+delta))
+    syncing = true
+    field:setText(tostring(config[key]))
+    syncing = false
+    saveSettings()
+    feedback()
+  end
+  fields["less"..key].onClick = function() adjust(-step) end
+  fields["more"..key].onClick = function() adjust(step) end
 end
 
--- Avoid items drag & drop slot: automatically adds item and clears drop slot back to clean
+settingsWindow.defaultsBtn.onClick = function()
+  for key, bounds in pairs(limits) do config[key] = bounds[3] end
+  showValues()
+  saveSettings()
+end
+
 settingsWindow.avoidBox.avoidDropSlot.onDrop = function(w, draggedWidget, mousePos)
   if w.canAcceptDrop and not w:canAcceptDrop(draggedWidget, mousePos) then
     return false
@@ -904,9 +1062,6 @@ settingsWindow.resetHeatmap.onClick = function()
   trail, retryAfter = {}, {}
   visitedTiles = {}
   lastMarkedPos = nil
-  uninvitedHouseTiles = {}
-  config.houses = uninvitedHouseTiles
-  saveSettings()
   awkEffectPositions = {}
   pathFailCounts = {}
   blockedScanTries = {}
@@ -937,17 +1092,42 @@ settingsWindow.unstuckBtn.onClick = function()
   currentTarget = nil
   lastPosTime = getTimeMs()
   stuckStreak = 2
+  nextDecision = 0
   currentStatus = "Manual Unstuck"
 end
 
--- Main BotSwitch toggle
+local function confirm(button, message)
+  local action = button.onClick
+  button.onClick = function()
+    if prompt == button and getTimeMs() < expires then
+      prompt = nil
+      action()
+      feedback()
+    else
+      prompt, expires = button, getTimeMs()+4000
+      settingsWindow.feedback:setText(message .. " Click again to confirm.")
+    end
+  end
+end
+confirm(settingsWindow.defaultsBtn, "Restore movement defaults?")
+confirm(settingsWindow.resetHeatmap, "Forget visits and effects?")
+confirm(settingsWindow.clearBlocked, "Forget blocks, houses and effects?")
+confirm(box.clearAvoidBtn, "Remove all custom items?")
+
+local function refreshPower()
+  settingsWindow.statusBox.runBtn:setText(config.enabled and "Pause" or "Start")
+  settingsWindow.unstuckBtn:setEnabled(config.enabled)
+end
+
 ui.title:setOn(config.enabled)
 ui.title.onClick = function(widget)
   config.enabled = not config.enabled
   widget:setOn(config.enabled)
+  refreshPower()
   saveSettings()
   if not config.enabled then
     trail, retryAfter = {}, {}
+    route, lastPos, nextDecision = nil, nil, 0
     currentTarget = nil
     currentStatus = "Disabled"
     clearAllTileTexts()
@@ -958,11 +1138,16 @@ ui.title.onClick = function(widget)
   end
 end
 
+settingsWindow.statusBox.runBtn.onClick = function()
+  ui.title.onClick(ui.title)
+end
+
+local refreshStatus
 ui.setup.onClick = function()
-  settingsWindow.settingsBox.speed:setText(tostring(config.speed))
-  settingsWindow.settingsBox.range:setText(tostring(config.range))
-  settingsWindow.settingsBox.ignoreRadius:setText(tostring(config.ignoreRadius))
-  settingsWindow.settingsBox.lureCount:setText(tostring(config.lureCount))
+  prompt = nil
+  itemPage = 1
+  showValues()
+  refreshPower()
   settingsWindow.switchesBox.momentum:setOn(config.momentum)
   settingsWindow.switchesBox.frontierMode:setOn(config.frontierMode)
   settingsWindow.switchesBox.avoidPz:setOn(config.avoidPz)
@@ -972,19 +1157,17 @@ ui.setup.onClick = function()
   refreshAvoidItemsList()
 
   settingsWindow:show()
+  refreshStatus()
   settingsWindow:raise()
   settingsWindow:focus()
 end
 
--- ==================== EXPLORER ENGINE ====================
-
-every(200, function()
+every(100, function()
   if not config.enabled then
     currentStatus = "Disabled"
     return
   end
 
-  -- If inside protection zone, stop immediately and freeze movement
   if config.avoidPz and isPlayerInPz() then
     if currentTarget then
       stopCurrentWalk()
@@ -997,8 +1180,12 @@ every(200, function()
   local p = pos()
   if not p then return end
 
-  -- Handle floor transitions
   if currentFloor ~= p.z then
+    if currentTarget then
+      currentTarget = nil
+      stopCurrentWalk()
+    end
+    nextDecision = 0
     currentFloor = p.z
     route, retryAfter, trail = nil, {}, {}
     lastMarkedPos, lastMoveVector, stuckStreak = nil, nil, 0
@@ -1010,8 +1197,6 @@ every(200, function()
     lastPosTime = getTimeMs()
   end
 
-  -- Combat / Lure safety threshold:
-  -- Only pause movement if actively attacking AND lure monster threshold is reached
   local maxLure = config.lureCount or 3
   local isAttacking = (g_game and g_game.isAttacking and g_game.isAttacking()) == true
   if maxLure > 0 and isAttacking then
@@ -1024,51 +1209,64 @@ every(200, function()
     end
   end
 
-  -- Mark visited area around player
   if not lastMarkedPos or getDistanceBetween(p, lastMarkedPos) >= 1 then
     markVisitedArea(p)
     lastMarkedPos = copyPosition(p)
   end
 
   local nowMs = getTimeMs()
-  -- A short pause between steps does not mean the route has ended.
 
-  -- Track progress
+  local nextIndex = syncRoute(p)
+
   if not lastPos or getDistanceBetween(p, lastPos) >= 1 then
     if lastPos then
-      table.insert(trail, 1, getTileKey(lastPos))
-      if #trail > 8 then table.remove(trail) end
-      lastMoveVector = {x = p.x - lastPos.x, y = p.y - lastPos.y}
+
+      local previous = lastPos
+      if nextIndex then
+        for i = routeIndex, nextIndex - 1 do
+          table.insert(trail, 1, getTileKey(previous))
+          if #trail > 8 then table.remove(trail) end
+          if i < nextIndex - 1 then
+            previous = stepPosition(previous, route[i])
+            markVisitedArea(previous)
+          end
+        end
+      elseif getDistanceBetween(p, previous) == 1 then
+        table.insert(trail, 1, getTileKey(previous))
+        if #trail > 8 then table.remove(trail) end
+      else
+        trail = {}
+      end
+      lastMoveVector = {x = p.x - previous.x, y = p.y - previous.y}
     end
     lastPos = copyPosition(p)
     lastPosTime = nowMs
-    if route and currentTarget then
-      -- A macro tick can span several steps. Match the observed position.
-      local x, y = 0, 0
-      while routeIndex <= #route do
-        local d = offsets[route[routeIndex]]
-        x, y = x + d[1], y + d[2]
-        routeIndex = routeIndex + 1
-        if x == lastMoveVector.x and y == lastMoveVector.y then break end
-      end
-    end
     stuckStreak = 0
   end
 
-  -- Target reached check
   if currentTarget and getDistanceBetween(p, currentTarget) == 0 then
     pathFailCounts[getTileKey(currentTarget)] = nil
-    currentTarget = nil
+    currentTarget, route = nil, nil
+    currentStatus = "Arrived"
+  elseif currentTarget then
+
+    if not routeClear(p, nextIndex) then
+      currentTarget, route = nil, nil
+      stopCurrentWalk()
+      nextDecision = nowMs + 200
+      currentStatus = nextIndex and "Route blocked - replanning" or "Position changed - replanning"
+      return
+    end
+    routeIndex = nextIndex
   end
 
-  -- Active walking progress and stuck detector
   if currentTarget then
     local elapsedStill = nowMs - lastPosTime
     if elapsedStill < 2000 then
       currentStatus = routeIndex == 1 and "Starting walk" or "Walking"
       return
     else
-      -- 2.0s without moving while trying to walk = stuck
+
       rejectStep()
       stopCurrentWalk()
       currentStatus = "Stuck detected"
@@ -1076,17 +1274,18 @@ every(200, function()
       local fails = (pathFailCounts[key] or 0) + 1
       pathFailCounts[key] = fails
       if fails >= 2 then
-        blockedScanTries[key] = 5 -- Block for next 5 tries after failing multiple times
+        blockedScanTries[key] = 5
         pathFailCounts[key] = nil
       end
       currentTarget = nil
       stuckStreak = stuckStreak + 1
       lastPosTime = nowMs
-      return -- let the stop command settle before the next step
+      return
     end
   end
 
-  -- Age temporary blocks once per decision, including recovery attempts.
+  if nowMs < nextDecision then return end
+
   for key, tries in pairs(blockedScanTries) do
     if tries > 1 then
       blockedScanTries[key] = tries - 1
@@ -1098,55 +1297,12 @@ every(200, function()
     if untilMs <= nowMs then retryAfter[key] = nil end
   end
 
-  local isStuck = stuckStreak > 0
-  local scanRange = config.range or 14
-  currentStatus = "Scanning"
-  local candidates = scanCandidates(p, scanRange, isStuck)
-
-  -- Fallback 1: if no candidates found in range, try expanding scan radius
-  if #candidates == 0 and not isStuck then
-    scanRange = math.min(scanRange + 5, 30)
-    candidates = scanCandidates(p, scanRange, true)
-  end
-
-  table.sort(candidates, function(a, b) return a.score > b.score end)
-
-  local escapeTarget, escapeDirs
-  for i = 1, math.min(#candidates, 10) do
-    local cand = candidates[i]
-    local dirs = findPath(p, cand.pos, scanRange * 2, {
-      ignoreCreatures = false,
-      ignoreNonPathable = config.ignoreNonPathable
-    })
-    if dirs and #dirs > 0 then
-      local first = freeStep(p, dirs[1])
-      if first and not recentStep(cand.key) and not crossesFailedTile(p, dirs) then
-        if not recentStep(getTileKey(first)) then
-          startWalk(cand.pos, dirs)
-          return
-        end
-        -- Save a route out of a dead end while searching for a fresh turn.
-        if not escapeDirs then
-          escapeTarget, escapeDirs = cand.pos, dirs
-        end
-      end
-    else
-      -- Failed pathfinding: count attempt
-      local fails = (pathFailCounts[cand.key] or 0) + 1
-      pathFailCounts[cand.key] = fails
-      if fails >= 3 then
-        -- Only after trying multiple times (3 attempts), block for next 5 tries
-        blockedScanTries[cand.key] = 5
-        pathFailCounts[cand.key] = nil
-      end
-    end
-  end
-
-  if tryNeighbor(p, false) then return end
-  if escapeDirs then
-    startWalk(escapeTarget, escapeDirs)
-  elseif not tryNeighbor(p, true) then
+  local dest, dirs = planRoute(p)
+  if dest then
+    startWalk(dest, dirs)
+  else
     currentStatus = "Waiting for an exit"
+    nextDecision = nowMs + 750
   end
 end)
 
@@ -1166,7 +1322,8 @@ onAnimatedText(function(thing, text)
   effectPos = {x = effectPos.x, y = effectPos.y, z = effectPos.z}
   awkEffectPositions[getTileKey(effectPos)] = effectPos
 
-  if currentTarget and isInAwkAvoidRadius(currentTarget) then
+  local here = pos()
+  if currentTarget and not routeClear(here, syncRoute(here)) then
     stopCurrentWalk()
     currentTarget = nil
     currentStatus = "Avoiding Awk effect"
@@ -1175,7 +1332,6 @@ end)
 
 end
 
--- Server unreachable / house uninvited messages
 onTextMessage(function(mode, text)
   if not config.enabled then return end
   if not active or not currentTarget or type(text) ~= "string" then return end
@@ -1189,30 +1345,14 @@ onTextMessage(function(mode, text)
                     or lowText:find("cannot walk")
 
   if isHouseMsg or isBlockedMsg then
-    rejectStep()
+    local failedKey = rejectStep()
     stopCurrentWalk()
-
-    local p = pos()
     if isHouseMsg then
-      -- Learn that this tile is an uninvited house
-      if currentTarget then
-        uninvitedHouseTiles[getTileKey(currentTarget)] = true
+
+      if failedKey then
+        uninvitedHouseTiles[failedKey] = true
+        saveSettings()
       end
-      if p then
-        local dir = (player and player.getDirection and player:getDirection()) or 0
-        local frontOffsets = {
-          [0] = {x = 0, y = -1},
-          [1] = {x = 1, y = 0},
-          [2] = {x = 0, y = 1},
-          [3] = {x = -1, y = 0}
-        }
-        local off = frontOffsets[dir]
-        if off then
-          local frontKey = (p.x + off.x) .. "," .. (p.y + off.y) .. "," .. p.z
-          uninvitedHouseTiles[frontKey] = true
-        end
-      end
-      saveSettings()
     elseif currentTarget then
       local key = getTileKey(currentTarget)
       local fails = (pathFailCounts[key] or 0) + 1
@@ -1230,13 +1370,16 @@ onTextMessage(function(mode, text)
   end
 end)
 
--- Housekeeping & UI Status Updater (every 500ms)
-every(500, function()
+refreshStatus = function()
   if not settingsWindow or not settingsWindow:isVisible() then return end
+  if prompt and getTimeMs() >= expires then
+    prompt = nil
+    feedback()
+  end
   local p = pos()
   local targetStr = "None"
   if currentTarget and p then
-    targetStr = currentTarget.x .. "," .. currentTarget.y .. "," .. currentTarget.z .. " (" .. getDistanceBetween(p, currentTarget) .. "m)"
+    targetStr = currentTarget.x .. "," .. currentTarget.y .. "," .. currentTarget.z .. " (" .. getDistanceBetween(p, currentTarget) .. " tiles)"
   end
 
   local visitedCount = 0
@@ -1251,17 +1394,16 @@ every(500, function()
     blockedCount = blockedCount + 1
   end
 
-  settingsWindow.statusBox.lblStatus:setText("Status: " .. currentStatus)
-  settingsWindow.statusBox.lblTarget:setText("Target: " .. targetStr)
+  settingsWindow.statusBox.lblStatus:setText(config.enabled and currentStatus or "Paused")
+  settingsWindow.statusBox.lblTarget:setText("Destination: " .. targetStr)
   settingsWindow.statusBox.lblStats:setText("Visited: " .. visitedCount .. " | Blocked: " .. blockedCount .. " | Houses: " .. houseCount)
-end)
+end
+every(500, refreshStatus)
 
--- Periodic memory maintenance (every 30s)
 every(30000, function()
   pruneMemory()
 end)
 
--- Heatmap Overlay
 every(1000, function()
   local isHeatmapOn = config.enabled and config.showHeatmap
   if not isHeatmapOn then
