@@ -491,8 +491,11 @@ end
 local function loadArtwork(http, name, retry)
   local token = {}
   artwork[name] = token
-  local path = script_path .. 'ui_990e730_' .. name .. '.png'
-  local url = artBase .. name .. '.png?v=990e730' .. (retry and '&retry=1' or '')
+  -- The crest and corners are looping APNGs. Static decoders show frame one.
+  local animated = name == 'ornamentCenter' or name:match('^ornamentCorner')
+  local version = animated and 'ember1' or '990e730'
+  local path = script_path .. 'ui_' .. version .. '_' .. name .. '.png'
+  local url = artBase .. name .. '.png?v=' .. version .. (retry and '&retry=1' or '')
 
   local function apply(source)
     if artwork[name] ~= token then return true end
