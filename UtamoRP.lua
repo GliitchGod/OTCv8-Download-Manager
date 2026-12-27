@@ -1,4 +1,3 @@
-setDefaultTab("A")
 storage.castBelowHp = "100"
 storage.deactiveBelowMana = "0"
 

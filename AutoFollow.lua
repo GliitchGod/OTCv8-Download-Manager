@@ -1,5 +1,4 @@
 local panelName = "PrecisionFollow"
-setDefaultTab("Main") 
 
 storage[panelName] = storage[panelName] or {}
 storage[panelName].enabled = storage[panelName].enabled or false
@@ -15,14 +14,11 @@ storage[panelName].delays.followStop = storage[panelName].delays.followStop or 3
 
 storage[panelName].other = storage[panelName].other or {}
 storage[panelName].other.ropeId = storage[panelName].other.ropeId or 3003
-storage[panelName].other.tab = storage[panelName].other.tab or "Main"
 
 storage[panelName].spells = storage[panelName].spells or {}
 storage[panelName].spells.magicRope = storage[panelName].spells.magicRope or "Exani Tera"
 storage[panelName].spells.levitateUp = storage[panelName].spells.levitateUp or "Exani Hur Up"
 storage[panelName].spells.levitateDown = storage[panelName].spells.levitateDown or "Exani Hur Down"
-
-setDefaultTab(storage[panelName].other.tab)
 
 local leaderPositions = {}
 local leaderDirections = {}
@@ -558,30 +554,11 @@ OtherPanel < Panel
   size: 392 44
 
   ToolTipLabel
-    id: tabLabel
+    id: ropeLabel
     anchors.left: parent.left
     anchors.top: parent.top
     margin-top: 15
     margin-left: 10
-    font: verdana-11px-rounded
-    text: Tab Name
-    tooltip: Script will show in this tab
-
-  BotTextEdit
-    id: tab
-    anchors.left: tabLabel.left
-    anchors.top: parent.top 
-    margin-left: 98
-    margin-top: 14
-    height: 17
-    width: 90
-    font: verdana-11px-rounded
-
-  ToolTipLabel
-    id: ropeLabel
-    anchors.left: tab.left
-    anchors.top: tabLabel.top
-    margin-left: 105
     font: verdana-11px-rounded
     text: Rope ID
     tooltip: Rope Item id
@@ -589,7 +566,7 @@ OtherPanel < Panel
   BotTextEdit
     id: ropeId
     anchors.left: ropeLabel.left
-    anchors.top: tab.top 
+    anchors.top: ropeLabel.top
     margin-left: 80
     height: 17
     width: 90
@@ -616,7 +593,7 @@ Panel
     margin-left: 3
     height: 17
     text: Setup
-]], getTab(storage[panelName].other.tab))
+]])
 panel:setId(panelName)
 
 panel.title:setOn(storage[panelName].enabled)
@@ -666,11 +643,6 @@ panel.setup.onClick = function(widget)
   settingsWindow.delays.followStop.onTextChange = function(widget, text)
     local value = tonumber(text) or storage[panelName].delays.followStop
     storage[panelName].delays.followStop = value
-  end
-
-  settingsWindow.other.tab:setText(storage[panelName].other.tab)
-  settingsWindow.other.tab.onTextChange = function(widget, text)
-    storage[panelName].other.tab = text
   end
 
   settingsWindow.other.ropeId:setText(storage[panelName].other.ropeId)

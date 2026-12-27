@@ -1,4 +1,3 @@
-setDefaultTab("MAIN")
 local HIDE_TIMEOUT = 3000
 local hideEvent
 local arrowWidget = setupUI([[

@@ -1,4 +1,3 @@
-setDefaultTab("Tools")
 UI.Separator()
 local ui = setupUI([[
 Panel

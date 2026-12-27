@@ -1,5 +1,4 @@
 UI.Separator()
-setDefaultTab("A")
 
 local marked_tiles = {}
 local key = "F11"
@@ -28,7 +27,7 @@ local holdMWMacro = macro(300, "Magic Wall", function()
       end
     end
   end
-end, macroTab)
+end)
 
 local resetTimer = 0
 local resetTiles = false

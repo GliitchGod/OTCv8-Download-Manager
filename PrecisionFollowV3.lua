@@ -21,7 +21,6 @@ storage[panelName].delays.followStop = storage[panelName].delays.followStop or 3
 
 storage[panelName].other = storage[panelName].other or {}
 storage[panelName].other.ropeId = storage[panelName].other.ropeId or 3003
-storage[panelName].other.tab = storage[panelName].other.tab or "Main"
 
 storage[panelName].spells = storage[panelName].spells or {}
 storage[panelName].spells.magicRope = storage[panelName].spells.magicRope or "Exani Tera"
@@ -31,10 +30,6 @@ storage[panelName].spells.levitateDown = storage[panelName].spells.levitateDown 
 local cfg = storage[panelName]
 local function trimmed(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 local function getFollowName() return trimmed(cfg.leaders.followName):lower() end
-local function validTab()
-  local name = trimmed(cfg.other.tab)
-  return name ~= "" and name or "Main"
-end
 cfg.leaders.followDistance = math.max(1, math.min(5, math.floor(tonumber(cfg.leaders.followDistance) or 2)))
 local FloorChangers = {
   RopeSpots = {
@@ -974,7 +969,7 @@ Panel
     anchors.right: parent.right
     margin-top: 2
     height: 16
-]],getTab(validTab()) or getTab("Main"))
+]])
 panel:setId(panelName)
 
 local style=[[
@@ -1153,27 +1148,9 @@ PrecisionFollowFour < MainWindow
       margin-top: 4
       height: 16
 
-    Label
-      id: tabTitle
-      anchors.top: distanceHelp.bottom
-      anchors.left: parent.left
-      margin-top: 10
-      width: 112
-      height: 22
-      text: Bot tab
-
-    BotTextEdit
-      id: tab
-      anchors.top: distanceHelp.bottom
-      anchors.left: tabTitle.right
-      anchors.right: parent.right
-      margin-top: 8
-      height: 22
-      tooltip: Leave blank for Main. Reload VBot to move the switch.
-
     HorizontalSeparator
       id: rule
-      anchors.top: tab.bottom
+      anchors.top: distanceHelp.bottom
       anchors.left: parent.left
       anchors.right: parent.right
       margin-top: 14
@@ -1465,7 +1442,6 @@ local function saveSettings()
   cfg.leaders.followDistance=gap
   cfg.other.shareUse=sharing.shareUse
   cfg.other.copyUse=sharing.copyUse
-  cfg.other.tab=trimmed(basic.tab:getText())
 
   for _,f in ipairs(options) do
     local n=tonumber(timing[f[1]]:getText())
@@ -1512,7 +1488,6 @@ local function open()
     setGap(cfg.leaders.followDistance)
     for _,f in ipairs(options) do timing[f[1]]:setText(tostring(cfg.delays[f[1]])) end
     for _,f in ipairs(extra) do advanced[f[1]]:setText(tostring(cfg.other[f[1]] or cfg.spells[f[1]] or "")) end
-    basic.tab:setText(cfg.other.tab or "Main")
     for _,key in ipairs({"shareUse","copyUse"}) do
       sharing[key]=cfg.other[key]==true
       basic[key]:setOn(sharing[key])

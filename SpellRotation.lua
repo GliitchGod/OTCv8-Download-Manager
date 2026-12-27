@@ -1,4 +1,3 @@
-setDefaultTab("A")
 local distance = 4
 local amountOfMonsters = 2
 macro(1000, "multi target spell",  function()

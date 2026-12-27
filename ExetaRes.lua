@@ -1,6 +1,5 @@
 local macroName = 'Exeta Res';
 local macroDelay = 100;
-local tabName = setDefaultTab('A');
 
 
 macro(macroDelay, macroName, function()
@@ -10,4 +9,4 @@ macro(macroDelay, macroName, function()
         say("Exeta Res")
         delay(5000)
     end
-end, tabName)
+end)

@@ -1,4 +1,3 @@
-setDefaultTab("HP")
 
 local hpPercent = 99
 macro(50, "Heal Spell",  function()

@@ -1,4 +1,3 @@
-setDefaultTab('main')
 if script_bot and script_bot.autoexplorerv2_stop then
   script_bot.autoexplorerv2_stop()
 end
@@ -348,8 +347,8 @@ UIWindow
 
   Panel
     id: buttonPanel
-    margin-top: 7
-    margin-bottom: 7
+    margin-top: 68
+    margin-bottom: 42
     anchors.left: parent.left
     anchors.top: parent.top
     anchors.bottom: parent.bottom
@@ -600,7 +599,7 @@ end
 local function addView(key, title)
   local button = g_ui.createWidget('Button', window.buttonPanel)
   button:setHeight(32)
-  button:setMarginBottom(4)
+  button:setMarginBottom(6)
   button:setColor('#ffe8c9')
   navigation[key] = {button = button, title = title}
   button.onClick = function()

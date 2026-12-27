@@ -160,7 +160,6 @@ AutoPartyListWindow < MainWindow
     anchors.bottom: parent.bottom
     size: 45 21
 ]])
-setDefaultTab("PT")
 if not storage[panelName] then
     storage[panelName] = {
         leaderName = 'Leader',
@@ -311,4 +310,4 @@ if rootWidget then
         end
     end)
 end
-UI.Separator(tabName)
+UI.Separator()

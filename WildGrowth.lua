@@ -1,4 +1,3 @@
-setDefaultTab("A")
 
 local marked_tiles = {}
 local key = "F12"
@@ -27,7 +26,7 @@ local holdMWMacro = macro(300, "Wild Growth", function()
       end
     end
   end
-end, macroTab)
+end)
 
 local resetTimer = 0
 local resetTiles = false

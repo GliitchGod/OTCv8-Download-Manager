@@ -1,4 +1,3 @@
-setDefaultTab("A")
 
 if not storage.buffCDW then
     storage.buffCDW = 0

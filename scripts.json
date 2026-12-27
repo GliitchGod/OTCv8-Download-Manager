@@ -49,7 +49,7 @@
             },
             "Auto Pot": {
                 "url": "https://raw.githubusercontent.com/GliitchGod/OTCv8-Download-Manager/refs/heads/main/HealingPots.lua",
-                "description": "Adds Healing pots under HP tab",
+                "description": "Adds healing potions to Main",
                 "author": "Kratos",
                 "enabled": false
             },

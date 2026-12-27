@@ -1,4 +1,3 @@
-setDefaultTab("A")
 --[Config]
 local setHK = "Home"
 local mwRuneId = 3180

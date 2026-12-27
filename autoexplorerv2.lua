@@ -1,4 +1,3 @@
-setDefaultTab("main")
 
 if script_bot and script_bot.autoexplorerv2_stop then
   script_bot.autoexplorerv2_stop()
@@ -882,7 +881,7 @@ Panel
     height: 20
     text-align: center
     text: Auto Explorer
-]], getTab("Main"))
+]])
 
 local rootWidget = g_ui.getRootWidget()
 local settingsWindow = UI.createWindow('AutoExplorerSettings', rootWidget)
