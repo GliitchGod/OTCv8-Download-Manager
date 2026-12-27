@@ -312,19 +312,6 @@ UIWindow
     opacity: 0.24
     image-smooth: true
 
-  Label
-    id: managerTitle
-    text: Community Scripts
-    phantom: true
-    anchors.top: parent.top
-    anchors.left: parent.left
-    margin-top: -14
-    margin-left: 62
-    color: #ffe3b0
-    height: 16
-    width: 182
-    text-align: left
-
   UIWidget
     id: ornamentTopFill
     phantom: true
@@ -541,9 +528,9 @@ end
 local function loadArtwork(http, name, retry)
   local token = {}
   artwork[name] = token
-  -- The crest and corners are looping APNGs. Static decoders show frame one.
-  local animated = name == 'ornamentCenter' or name:match('^ornamentCorner')
-  local version = animated and 'ember1' or '990e730'
+  -- Cache full-frame APNGs and the native-width top strip together.
+  local ornament = name:match('^ornament')
+  local version = ornament and 'ember2' or '990e730'
   local path = script_path .. 'ui_' .. version .. '_' .. name .. '.png'
   local url = artBase .. name .. '.png?v=' .. version .. (retry and '&retry=1' or '')
 
@@ -674,7 +661,7 @@ local function addCard(category, name, item)
     card.summary:setHeight(32)
   end
   card.summary:setText(description)
-  card:setTooltip(name .. '\n' .. description .. '\n' .. item.url)
+  card:setTooltip(name .. '\n' .. description)
   table.insert(rows, {card = card, item = item, group = 'category:' .. category,
     search = table.concat({name, category, author, description}, ' '):lower()})
   card.actionButton.onClick = function()
@@ -715,7 +702,6 @@ function script_bot.onLoading(previous)
     window.scriptListScrollBar:setValue(0)
   end
   if not navigation[selected] then selected = 'all' end
-  window.managerTitle:setText('Community Scripts  /  v' .. tostring(script_manager.actualVersion))
   render()
   script_bot.reloadEnabledScripts(previous)
 end
