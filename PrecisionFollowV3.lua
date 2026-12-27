@@ -972,11 +972,15 @@ Panel
 ]])
 panel:setId(panelName)
 
-local style=[[
+local setupHeader = script_bot and script_bot.setupHeader and
+  script_bot.setupHeader("PrecisionFollowFour", "Precision Follow V3", 464, 496) or [[
 PrecisionFollowFour < MainWindow
   text: Precision Follow
   size: 420 400
 
+]]
+local createSetup = (script_bot and script_bot.createSetupWindow) or UI.createWindow
+local style=setupHeader .. [[
   Label
     id: statusLine
     anchors.top: parent.top
@@ -1055,6 +1059,7 @@ PrecisionFollowFour < MainWindow
 
     Label
       id: nameTitle
+      color: #f5ce99
       anchors.top: parent.top
       anchors.left: parent.left
       margin-top: 2
@@ -1071,6 +1076,7 @@ PrecisionFollowFour < MainWindow
 
     Label
       id: distanceTitle
+      color: #f5ce99
       anchors.top: leaderName.bottom
       anchors.left: parent.left
       margin-top: 12
@@ -1157,6 +1163,7 @@ PrecisionFollowFour < MainWindow
 
     Label
       id: sharingTitle
+      color: #f5ce99
       anchors.top: rule.bottom
       anchors.left: parent.left
       anchors.right: parent.right
@@ -1245,7 +1252,8 @@ PrecisionFollowFour < MainWindow
       id: closeBtn
       anchors.bottom: parent.bottom
       anchors.right: parent.right
-      size: 74 22
+      size: 78 26
+      color: #fff1dc
       text: Close
       tooltip: Close and save settings.
 
@@ -1280,6 +1288,7 @@ do
     timingRows = timingRows..string.format([[
     Label
       id: caption%d
+      color: #f5ce99
       anchors.top: parent.top
       anchors.left: parent.left
       margin-top: %d
@@ -1341,6 +1350,7 @@ do
     crossingRows = crossingRows..string.format([[
     Label
       id: caption%d
+      color: #f5ce99
       anchors.top: parent.top
       anchors.left: parent.left
       margin-top: %d
@@ -1363,7 +1373,7 @@ do
 end
 
 g_ui.loadUIFromString(style)
-local win=UI.createWindow("PrecisionFollowFour",g_ui.getRootWidget())
+local win=createSetup("PrecisionFollowFour")
 win:hide()
 
 local navBar=win.navBar

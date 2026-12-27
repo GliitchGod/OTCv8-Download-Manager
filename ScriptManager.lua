@@ -32,10 +32,11 @@ local function runeFields(key, id)
 end
 local fields = {
   AutoBuff = {interval(100)},
+  AutoUse = {interval(200)},
   AutoFollow = {interval(50)},
   autoexplorerv2 = {interval(100)},
   ExetaRes = {interval(100), {"cooldown", "Cast delay (ms)", 5000, 50, 60000},
-    {"mana", "Mana above (%)", 30, 0, 99}},
+    {"mana", "Mana above (%)", 30, 0, 99}, {"spell", "Taunt spell", "Exeta Res"}},
   exivawitharrow = {{"duration", "Arrow duration (ms)", 3000, 100, 60000}},
   HealingPots = {interval(50), {"items", "Potion interval (ms)", 250, 50, 60000},
     {"hp", "Cast at HP (%)", 99, 1, 100}},
@@ -109,9 +110,10 @@ local function runScript(url, source)
     return timer
   end
   local chunk = assert(loadstring("local macro, downloadOptions = ...\n" .. source))
-  -- Precision Follow resumes its existing controls and timers on re-enable.
-  if key == "PrecisionFollowV3" and running[key] and script_bot.PrecisionFollowV3_resume then
-    script_bot.PrecisionFollowV3_resume()
+  -- Resume scripts that retain their own controls and timers on disable.
+  local resume = script_bot[key .. "_resume"]
+  if running[key] and type(resume) == "function" then
+    resume()
     applySettings(key)
     return
   end
@@ -216,7 +218,7 @@ function script_bot.loadRemoteScript(url)
   pendingLoads[url] = request
 
   -- Keep the catalog URL stable for pending loads and stop hooks.
-  local downloadUrl = url .. "?settings=1"
+  local downloadUrl = url .. "?settings=3"
   local explorer = url:match("/autoexplorerv2%.lua$")
   if explorer then
     downloadUrl = url .. "?refresh=" .. tostring(now) .. "-" .. math.random(100000, 999999)
@@ -430,8 +432,7 @@ UIWidget
 
 -- Anchor the frame to the outer bounds, cancelling the 26px content padding.
 -- The 81px corners meet the top strip at 26 + 55px on either side.
--- Both panels use the same frame at native ornament sizes. Only the logo
--- placement and OTUI nesting differ between the catalog and its editor.
+-- Shared artwork for the catalog, settings editor and script setup windows.
 local function frameUI(indent, offset, width, height, opacity)
   local frame = string.format([[
   UIWidget
@@ -678,6 +679,62 @@ local artFiles = {
 }
 local artwork = {}
 local artTargets = {window}
+local artSources = {}
+
+-- Keep script controls as direct children so existing callbacks and anchors work.
+-- Reserve 82px for the crest and title, and 38px below the footer buttons.
+function script_bot.setupHeader(className, title, width, height)
+  return string.format([[
+%s < UIWindow
+  size: %d %d
+  anchors.centerIn: parent
+  padding: 26
+  padding-top: 82
+  padding-bottom: 38
+  background-color: #141110
+  border-width: 1
+  border-color: #675947
+  @onEscape: self:hide()
+
+  UIWidget
+    id: setupFrame
+    phantom: true
+    anchors.fill: parent
+    margin-left: -26
+    margin-right: -26
+    margin-top: -82
+    margin-bottom: -38
+    padding: 26
+
+%s
+  Label
+    id: setupHeading
+    phantom: true
+    anchors.top: parent.top
+    anchors.left: parent.left
+    anchors.right: parent.right
+    margin-top: -36
+    height: 20
+    text-align: center
+    color: #ffda94
+    text: %s   /   Settings
+
+]], className, width, height, frameUI("  ", 0, 360, 240, "0.20"), title)
+end
+
+-- New windows can open either before or after the HTTP callbacks finish.
+function script_bot.createSetupWindow(className)
+  local setup = UI.createWindow(className)
+  local frame = setup.setupFrame
+  if frame then
+    artTargets[className] = frame
+    for name, source in pairs(artSources) do
+      frame:getChildById(name):setImageSource(source)
+    end
+  end
+  return setup
+end
+
 local function validPNG(bytes)
   return type(bytes) == 'string' and bytes:sub(1, 8) == '\137PNG\r\n\26\n'
     and bytes:sub(-8, -5) == 'IEND'
@@ -696,8 +753,13 @@ local function loadArtwork(http, name, retry)
     if artwork[name] ~= token then return true end
     local ok, err = pcall(function()
       if window.isDestroyed and window:isDestroyed() then return end
-      for _, target in ipairs(artTargets) do
-        target:getChildById(name):setImageSource(source)
+      artSources[name] = source
+      for key, target in pairs(artTargets) do
+        if target:isDestroyed() then
+          artTargets[key] = nil
+        else
+          target:getChildById(name):setImageSource(source)
+        end
       end
     end)
     if ok then artwork[name] = true else print('[Script Manager] ' .. name .. ': ' .. tostring(err)) end
@@ -936,6 +998,10 @@ local function openSettings(name, url)
   end
   if key ~= 'markmwonposition' then addField({'tab', 'Tab name', ''}) end
   for _, spec in ipairs(fields[key] or {}) do addField(spec) end
+  -- Each row uses 28 pixels plus an 8-pixel gap.
+  local extraHeight = math.max(0, #inputs - 4) * 36
+  sheet:setHeight(360 + extraHeight)
+  sheet.fields:setHeight(144 + extraHeight)
   local hasTimer = fields[key] and fields[key][1][1] == 'speed'
   sheet.hint:setText(key == 'markmwonposition' and 'Hotkey only. This script has no tab controls.' or
     (hasTimer and 'Blank tab uses Main. Minimum interval is 50 ms.' or

@@ -451,19 +451,27 @@ local function pruneMemory()
   end
 end
 
+local setupHeader = script_bot and script_bot.setupHeader and
+  script_bot.setupHeader("AutoExplorerSettings", "Auto Explorer", 474, 548) or [[
+AutoExplorerSettings < MainWindow
+  text: Auto Explorer
+  size: 430 462
+  @onEscape: self:hide()
+
+]]
+local createSetup = (script_bot and script_bot.createSetupWindow) or UI.createWindow
 g_ui.loadUIFromString([[
 AvoidItemWidget < BotItem
   size: 32 32
   padding: 0
   focusable: false
 
-AutoExplorerSettings < MainWindow
-  text: Auto Explorer
-  size: 430 462
-  @onEscape: self:hide()
-
-  FlatPanel
+]] .. setupHeader .. [[
+  Panel
     id: statusBox
+    background-color: #100e0d94
+    border-width: 1
+    border-color: #675947
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.top: parent.top
@@ -479,6 +487,7 @@ AutoExplorerSettings < MainWindow
 
     Label
       id: lblStatus
+      color: #f5ce99
       anchors.left: parent.left
       anchors.right: runBtn.left
       anchors.top: parent.top
@@ -507,6 +516,7 @@ AutoExplorerSettings < MainWindow
 
   Label
     id: movement
+    color: #f5ce99
     anchors.left: parent.left
     anchors.top: statusBox.bottom
     margin-top: 8
@@ -759,6 +769,7 @@ AutoExplorerSettings < MainWindow
 
     Label
       id: lblAvoidTitle
+      color: #f5ce99
       anchors.left: parent.left
       anchors.top: parent.top
       width: 280
@@ -829,7 +840,7 @@ AutoExplorerSettings < MainWindow
     id: unstuckBtn
     anchors.left: parent.left
     anchors.bottom: parent.bottom
-    size: 74 22
+    size: 74 26
     text: Replan
     tooltip: Stop this route and look for another exit.
 
@@ -838,7 +849,7 @@ AutoExplorerSettings < MainWindow
     anchors.left: unstuckBtn.right
     anchors.bottom: parent.bottom
     margin-left: 5
-    size: 90 22
+    size: 90 26
     text: Reset visits
     tooltip: Forget visits, temporary failures and effects. Keep houses.
 
@@ -847,7 +858,7 @@ AutoExplorerSettings < MainWindow
     anchors.left: resetHeatmap.right
     anchors.bottom: parent.bottom
     margin-left: 5
-    size: 92 22
+    size: 92 26
     text: Clear blocks
     tooltip: Forget blocked tiles, learned houses and effects.
 
@@ -855,7 +866,8 @@ AutoExplorerSettings < MainWindow
     id: close
     anchors.right: parent.right
     anchors.bottom: parent.bottom
-    size: 66 22
+    size: 78 26
+    color: #fff1dc
     text: Close
     tooltip: Close settings.
     @onClick: self:getParent():hide()
@@ -884,7 +896,7 @@ Panel
 ]])
 
 local rootWidget = g_ui.getRootWidget()
-local settingsWindow = UI.createWindow('AutoExplorerSettings', rootWidget)
+local settingsWindow = createSetup('AutoExplorerSettings')
 settingsWindow:hide()
 
 local box = settingsWindow.avoidBox

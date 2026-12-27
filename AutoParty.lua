@@ -47,6 +47,15 @@ Panel
 
   ]], parent)
 
+local setupHeader = script_bot and script_bot.setupHeader and
+  script_bot.setupHeader("AutoPartyListWindow", "Auto Party", 448, 450) or [[
+AutoPartyListWindow < MainWindow
+  text: Auto Party
+  size: 404 366
+  @onEscape: self:hide()
+
+]]
+local createSetup = (script_bot and script_bot.createSetupWindow) or UI.createWindow
 g_ui.loadUIFromString([[
 AutoPartyName < Label
   background-color: alpha
@@ -65,22 +74,21 @@ AutoPartyName < Label
     width: 15
     height: 15
 
-AutoPartyListWindow < MainWindow
-  text: Auto Party
-  size: 180 275
-  @onEscape: self:hide()
-
+]] .. setupHeader .. [[
   Label
     id: lblLeader
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.top: parent.top
-    anchors.right: parent.right
-    text-align: center
-    text: Leader Name
+    color: #f5ce99
+    height: 18
+    text-align: left
+    text: Leader name
 
   TextEdit
     id: txtLeader
+    height: 24
+    background-color: #241b18
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.top: prev.bottom
@@ -92,8 +100,10 @@ AutoPartyListWindow < MainWindow
     anchors.top: prev.bottom
     anchors.right: parent.right
     margin-top: 5
-    text-align: center
-    text: Party List
+    text-align: left
+    height: 18
+    color: #f5ce99
+    text: Party members
 
   TextList
     id: lstAutoParty
@@ -103,7 +113,8 @@ AutoPartyListWindow < MainWindow
     margin-top: 5
     margin-bottom: 5
     padding: 1
-    height: 83
+    height: 130
+    background-color: #100e0d94
     vertical-scrollbar: AutoPartyListListScrollBar
 
   VerticalScrollBar
@@ -119,15 +130,20 @@ AutoPartyListWindow < MainWindow
     anchors.left: parent.left
     anchors.top: lstAutoParty.bottom
     margin-top: 5
-    width: 120
+    anchors.right: parent.right
+    margin-right: 84
+    height: 24
+    background-color: #241b18
 
   Button
     id: addPlayer
-    text: +
+    height: 24
+    color: #72edca
+    text: Add
     anchors.right: parent.right
     anchors.left: prev.right
     anchors.top: prev.top
-    margin-left: 3
+    margin-left: 6
 
   HorizontalSeparator
     id: separator
@@ -146,7 +162,7 @@ AutoPartyListWindow < MainWindow
     tooltip: This will activate the invite on player move.
 
   HorizontalSeparator
-    id: separator
+    id: footerRule
     anchors.right: parent.right
     anchors.left: parent.left
     anchors.bottom: closeButton.top
@@ -155,10 +171,10 @@ AutoPartyListWindow < MainWindow
   Button
     id: closeButton
     text: Close
-    font: cipsoftFont
+    color: #fff1dc
     anchors.right: parent.right
     anchors.bottom: parent.bottom
-    size: 45 21
+    size: 78 26
 ]])
 if not storage[panelName] then
     storage[panelName] = {
@@ -175,7 +191,7 @@ rootWidget = g_ui.getRootWidget()
 if rootWidget then
     tcAutoParty = autopartyui.status
 
-    autoPartyListWindow = UI.createWindow('AutoPartyListWindow', rootWidget)
+    autoPartyListWindow = createSetup('AutoPartyListWindow')
     autoPartyListWindow:hide()
 
     autopartyui.editPlayerList.onClick = function(widget)

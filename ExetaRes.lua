@@ -7,7 +7,7 @@ macro(macroDelay, macroName, function()
     if g_game.isAttacking() and 
     distanceFromPlayer(g_game.getAttackingCreature():getPosition()) <= 1 and 
     manapercent() > (settings.mana or 30) then
-        say("Exeta Res")
+        say(settings.spell or "Exeta Res")
         delay(settings.cooldown or 5000)
     end
 end)

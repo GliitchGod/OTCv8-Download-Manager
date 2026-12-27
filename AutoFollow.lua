@@ -297,13 +297,17 @@ local function followLoop()
   end
 end
 
-g_ui.importStyleFromString([[
+local setupHeader = script_bot and script_bot.setupHeader and
+  script_bot.setupHeader("PrecisionFollowSettings", "Auto Follow", 444, 450) or [[
 PrecisionFollowSettings < MainWindow
   !text: tr('Precision Follow Settings')
   color: orange
-  size: 422 350
+  size: 400 366
   @onEscape: self:hide()
 
+]]
+local createSetup = (script_bot and script_bot.createSetupWindow) or UI.createWindow
+g_ui.importStyleFromString(setupHeader .. [[
   LeadersPanel
     id: leaders
     anchors.top: parent.top
@@ -316,7 +320,7 @@ PrecisionFollowSettings < MainWindow
     font: verdana-11px-rounded 
     margin-left: 5
     text: Leaders
-    color: #884B36 
+    color: #ffda94
 
   DelaysPanel
     id: delays
@@ -331,7 +335,7 @@ PrecisionFollowSettings < MainWindow
     margin-top: 9
     margin-left: 5
     text: Delays
-    color: #884B36
+    color: #ffda94
 
   OtherPanel
     id: other
@@ -346,7 +350,7 @@ PrecisionFollowSettings < MainWindow
     margin-top: 9
     margin-left: 5
     text: Other
-    color: #884B36
+    color: #ffda94
 
   SpellsPanel
     id: spells
@@ -361,28 +365,27 @@ PrecisionFollowSettings < MainWindow
     margin-top: 9
     margin-left: 5
     text: Spells
-    color: #884B36
+    color: #ffda94
 
   Button
-    size: 45 21
+    size: 78 26
     !text: tr('Close')
-    font: cipsoftFont
-    anchors.left: parent.left
+    color: #fff1dc
+    anchors.right: parent.right
     anchors.bottom: parent.bottom
-    margin-top: 15
-    margin-left: 347
     @onClick: self:getParent():hide()
 
 ToolTipLabel < UIWidget
   font: verdana-11px-rounded
-  color: orange
+  color: #f5ce99
   height: 14
   text-align: center 
 
 LeadersPanel < Panel
   id: leaders
-  image-source: /images/ui/panel_flat
-  image-border: 6
+  background-color: #100e0d94
+  border-color: #675947
+  border-width: 1
   size: 392 44
 
   ToolTipLabel
@@ -398,16 +401,18 @@ LeadersPanel < Panel
   BotTextEdit
     id: followName
     anchors.left: followNameLabel.left
-    anchors.top: parent.top 
-    margin-left: 80
-    height: 17
-    width: 200
+    anchors.right: parent.right
+    anchors.verticalCenter: followNameLabel.verticalCenter
+    margin-left: 98
+    margin-right: 10
+    height: 22
     font: verdana-11px-rounded
 
 SpellsPanel < Panel
   id: spells
-  image-source: /images/ui/panel_flat
-  image-border: 6
+  background-color: #100e0d94
+  border-color: #675947
+  border-width: 1
   size: 392 74
 
   ToolTipLabel
@@ -469,8 +474,9 @@ SpellsPanel < Panel
 
 DelaysPanel < Panel
   id: delays
-  image-source: /images/ui/panel_flat
-  image-border: 6
+  background-color: #100e0d94
+  border-color: #675947
+  border-width: 1
   size: 392 74
 
   ToolTipLabel
@@ -550,8 +556,9 @@ DelaysPanel < Panel
 
 OtherPanel < Panel
   id: other
-  image-source: /images/ui/panel_flat
-  image-border: 6
+  background-color: #100e0d94
+  border-color: #675947
+  border-width: 1
   size: 392 44
 
   ToolTipLabel
@@ -611,8 +618,11 @@ panel.title.onClick = function(widget)
   end
 end
  
+local settingsWindow
 panel.setup.onClick = function(widget)
-  local settingsWindow = UI.createWindow('PrecisionFollowSettings')
+  if not settingsWindow or settingsWindow:isDestroyed() then
+    settingsWindow = createSetup('PrecisionFollowSettings')
+  end
 
   -- Remove mainLeader references
   settingsWindow.leaders.followName:setText(storage[panelName].leaders.followName)

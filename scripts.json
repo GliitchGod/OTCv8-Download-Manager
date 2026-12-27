@@ -47,6 +47,12 @@
                 "author": "Kratos",
                 "enabled": false
             },
+            "Auto Use": {
+                "url": "https://raw.githubusercontent.com/GliitchGod/OTCv8-Download-Manager/refs/heads/main/AutoUse.lua",
+                "description": "Set five timers to use items directly, on yourself or on another item.",
+                "author": "Kratos",
+                "enabled": false
+            },
             "Auto Pot": {
                 "url": "https://raw.githubusercontent.com/GliitchGod/OTCv8-Download-Manager/refs/heads/main/HealingPots.lua",
                 "description": "Configure healing spells and potions.",
