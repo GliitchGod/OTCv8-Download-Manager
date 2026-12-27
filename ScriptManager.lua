@@ -404,16 +404,10 @@ UIWidget
 
 -- Anchor the frame to the outer bounds, cancelling the 26px content padding.
 -- The 81px corners meet the top strip at 26 + 55px on either side.
-local widgetUI = [[
-UIWindow
-  size: 660 510
-  anchors.centerIn: parent
-  padding: 26
-  border-width: 1
-  border-color: #675947
-  color: #ffe6bf
-  background-color: #141110
-
+-- Both panels use the same frame at native ornament sizes. Only the logo
+-- placement and OTUI nesting differ between the catalog and its editor.
+local function frameUI(indent, offset, width, height, opacity)
+  local frame = string.format([[
   UIWidget
     id: ironBackdrop
     phantom: true
@@ -425,9 +419,9 @@ UIWindow
     id: branding
     phantom: true
     anchors.centerIn: parent
-    margin-left: 70
-    size: 432 288
-    opacity: 0.24
+    margin-left: %d
+    size: %d %d
+    opacity: %s
     image-smooth: true
 
   UIWidget
@@ -485,6 +479,21 @@ UIWindow
     margin-right: -26
     size: 81 63
 
+]], offset, width, height, opacity)
+  return indent .. frame:gsub("\n  ", "\n" .. indent .. "  ")
+end
+
+local widgetUI = [[
+UIWindow
+  size: 660 510
+  anchors.centerIn: parent
+  padding: 26
+  border-width: 1
+  border-color: #675947
+  color: #ffe6bf
+  background-color: #141110
+
+]] .. frameUI("", 70, 432, 288, "0.24") .. [[
   Panel
     id: buttonPanel
     margin-top: 68
@@ -642,6 +651,7 @@ local artFiles = {
   'ornamentCornerBottomLeft', 'ornamentCornerBottomRight'
 }
 local artwork = {}
+local artTargets = {window}
 local function validPNG(bytes)
   return type(bytes) == 'string' and bytes:sub(1, 8) == '\137PNG\r\n\26\n'
     and bytes:sub(-8, -5) == 'IEND'
@@ -660,7 +670,9 @@ local function loadArtwork(http, name, retry)
     if artwork[name] ~= token then return true end
     local ok, err = pcall(function()
       if window.isDestroyed and window:isDestroyed() then return end
-      window:getChildById(name):setImageSource(source)
+      for _, target in ipairs(artTargets) do
+        target:getChildById(name):setImageSource(source)
+      end
     end)
     if ok then artwork[name] = true else print('[Script Manager] ' .. name .. ': ' .. tostring(err)) end
     return ok
@@ -781,20 +793,22 @@ UIWidget
   Panel
     id: sheet
     anchors.centerIn: parent
-    size: 404 298
-    padding: 16
-    background-color: #1b1716
+    size: 448 360
+    padding: 26
+    background-color: #141110
     border-width: 1
-    border-color: #886244
+    border-color: #675947
 
+]] .. frameUI("  ", 0, 360, 240, "0.20") .. [[
     Label
       id: titleLabel
       height: 20
+      margin-top: 20
       anchors.top: parent.top
       anchors.left: parent.left
       anchors.right: parent.right
       color: #ffda94
-      text-align: left
+      text-align: center
 
     Label
       id: hint
@@ -805,7 +819,7 @@ UIWidget
       font: cipsoftFont
       color: #d3bda5
       text: Leave the tab blank for default placement.
-      text-align: left
+      text-align: center
 
     Panel
       id: fields
@@ -831,6 +845,7 @@ UIWidget
     Button
       id: defaults
       anchors.bottom: parent.bottom
+      margin-bottom: 12
       anchors.left: parent.left
       size: 86 26
       text: Defaults
@@ -838,6 +853,7 @@ UIWidget
     Button
       id: saveButton
       anchors.bottom: parent.bottom
+      margin-bottom: 12
       anchors.right: parent.right
       size: 86 26
       color: #72edca
@@ -846,11 +862,13 @@ UIWidget
     Button
       id: cancelButton
       anchors.bottom: parent.bottom
+      margin-bottom: 12
       anchors.right: saveButton.left
       margin-right: 6
       size: 80 26
       text: Cancel
 ]], window)
+table.insert(artTargets, editor.sheet)
 
 local fieldUI = [[
 Panel
