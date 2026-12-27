@@ -56,6 +56,23 @@ local function optionsFor(key)
   return preferences[key]
 end
 
+-- Own one layout per script. Never infer ownership from a shared tab's children.
+local scriptPanelUI = [[
+Panel
+  height: 0
+  layout:
+    type: verticalBox
+    fit-children: true
+]]
+
+local function scriptTab(options)
+  local name = (options.tab or ""):match("^%s*(.-)%s*$")
+  if name == "" or name:lower() == "main" then
+    return mainTab or getTab("Main")
+  end
+  return getTab(name)
+end
+
 local function applySettings(key)
   local state = running[key]
   if not state then return end
@@ -63,22 +80,17 @@ local function applySettings(key)
   for _, entry in ipairs(state.timers) do
     entry.timer.timeout = options[entry.field] or entry.original
   end
-  local target = options.tab and getTab(options.tab) or state.originalPanel
-  for _, widget in ipairs(state.widgets) do
-    if not widget:isDestroyed() and widget:getParent() ~= target then
-      widget:setParent(target)
-    end
+  local group = state.group
+  if group and not group:isDestroyed() then
+    local target = scriptTab(options)
+    if group:getParent() ~= target then group:setParent(target) end
   end
 end
 
 local function runScript(url, source)
   local key = scriptKey(url)
   local options = optionsFor(key)
-  local previousPanel = panel
-  local state = {originalPanel = panel or mainTab or getTab("Main"), timers = {}, widgets = {}}
-  local destination = options.tab and getTab(options.tab) or state.originalPanel
-  local existing = {}
-  for _, widget in ipairs(destination:getChildren()) do existing[widget] = true end
+  local state = {timers = {}}
   -- Only intercept this chunk's macro calls. Keep status and maintenance timers intact.
   local count = 0
   local function register(ms, ...)
@@ -97,16 +109,25 @@ local function runScript(url, source)
     return timer
   end
   local chunk = assert(loadstring("local macro, downloadOptions = ...\n" .. source))
-  panel = destination
+  -- Precision Follow resumes its existing controls and timers on re-enable.
+  if key == "PrecisionFollowV3" and running[key] and script_bot.PrecisionFollowV3_resume then
+    script_bot.PrecisionFollowV3_resume()
+    applySettings(key)
+    return
+  end
+  local previousPanel = panel
+  local group = assert(g_ui.loadUIFromString(scriptPanelUI, scriptTab(options)))
+  group.botWidget = true
+  panel = group
   local ok, err = pcall(chunk, register, options)
   panel = previousPanel
-  assert(ok, err)
-  for _, widget in ipairs(destination:getChildren()) do
-    if not existing[widget] then table.insert(state.widgets, widget) end
+  if not ok or #group:getChildren() == 0 then
+    group:destroy()
+    assert(ok, err)
+  else
+    state.group = group
   end
-  if key ~= "PrecisionFollowV3" or not running[key] or #state.widgets > 0 then
-    running[key] = state
-  end
+  running[key] = state
 end
 
 function script_bot.saveScripts()
@@ -247,6 +268,11 @@ function script_bot.unloadScript(url)
   if script_bot[cleanName .. "_stop"] then
     pcall(function()
       script_bot[cleanName .. "_stop"]()
+      if cleanName == "autoexplorerv2" then
+        local state = running[cleanName]
+        if state and state.group and not state.group:isDestroyed() then state.group:destroy() end
+        running[cleanName] = nil
+      end
     end)
   end
   
@@ -818,7 +844,7 @@ UIWidget
       height: 20
       font: cipsoftFont
       color: #d3bda5
-      text: Leave the tab blank for default placement.
+      text: Leave the tab blank to use Main.
       text-align: center
 
     Panel
@@ -912,8 +938,8 @@ local function openSettings(name, url)
   for _, spec in ipairs(fields[key] or {}) do addField(spec) end
   local hasTimer = fields[key] and fields[key][1][1] == 'speed'
   sheet.hint:setText(key == 'markmwonposition' and 'Hotkey only. This script has no tab controls.' or
-    (hasTimer and 'Blank tab uses default placement. Minimum interval is 50 ms.' or
-      'Event driven. Leave the tab blank for default placement.'))
+    (hasTimer and 'Blank tab uses Main. Minimum interval is 50 ms.' or
+      'Event driven. Leave the tab blank to use Main.'))
   sheet.defaults.onClick = function()
     for _, input in ipairs(inputs) do input.edit:setText(tostring(input.spec[3])) end
     sheet.message:setText('Save to restore defaults.')
