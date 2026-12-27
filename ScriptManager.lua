@@ -182,13 +182,47 @@ script_bot.buttonWidget = UI.Button('Script Manager')
 script_bot.buttonWidget:setColor('#efbc78')
 script_bot.buttonWidget:setTooltip('Browse community scripts')
 
+local viewButtonUI = [[
+Button
+  height: 32
+  margin-bottom: 6
+
+  UIWidget
+    id: marker
+    phantom: true
+    width: 3
+    anchors.left: parent.left
+    anchors.top: parent.top
+    anchors.bottom: parent.bottom
+    background-color: #efbc78
+
+  Label
+    id: captionLabel
+    phantom: true
+    anchors.left: parent.left
+    anchors.right: totalLabel.left
+    anchors.verticalCenter: parent.verticalCenter
+    margin-left: 11
+    height: 16
+    text-align: left
+
+  Label
+    id: totalLabel
+    phantom: true
+    anchors.right: parent.right
+    anchors.verticalCenter: parent.verticalCenter
+    margin-right: 10
+    size: 26 16
+    text-align: right
+]]
+
 local script_add = [[
 UIWidget
   height: 66
   margin-bottom: 5
-  background-color: #130e0d61
+  background-color: #100e0d94
   $hover:
-    background-color: #39221e85
+    background-color: #39271fc4
 
   UIWidget
     id: stripe
@@ -201,7 +235,7 @@ UIWidget
   Label
     id: textToSet
     phantom: true
-    font: cipsoftFont
+    text-align: left
     height: 16
     anchors.left: parent.left
     anchors.top: parent.top
@@ -220,7 +254,7 @@ UIWidget
     margin-left: 13
     margin-top: 24
     anchors.right: actionButton.left
-    color: #f5ce99
+    color: #c6ab87
 
   Label
     id: summary
@@ -228,11 +262,13 @@ UIWidget
     font: cipsoftFont
     height: 16
     anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.bottom: parent.bottom
+    anchors.right: actionButton.left
+    anchors.top: parent.top
+    margin-top: 40
     margin-left: 13
     margin-right: 8
-    margin-bottom: 6
+    text-align: left
+    text-wrap: true
     color: #e5dbd1
 
   Button
@@ -242,10 +278,9 @@ UIWidget
     color: #fff1dc
     background-color: #75402e
     anchors.right: parent.right
-    anchors.top: parent.top
-    margin-right: 9
-    margin-top: 8
-    width: 82
+    anchors.verticalCenter: parent.verticalCenter
+    margin-right: 10
+    width: 78
 
 ]]
 
@@ -274,7 +309,7 @@ UIWindow
     anchors.centerIn: parent
     margin-left: 70
     size: 432 288
-    opacity: 0.43
+    opacity: 0.24
     image-smooth: true
 
   Label
@@ -393,11 +428,24 @@ UIWindow
     color: #ffffff
 
   Label
+    id: viewsHeading
+    phantom: true
+    anchors.left: buttonPanel.left
+    anchors.right: buttonPanel.right
+    anchors.top: heading.top
+    height: 16
+    text-align: left
+    color: #f6c681
+    text: Browse
+
+  Label
     id: heading
     phantom: true
     font: cipsoftFont
     height: 16
     anchors.left: searchBar.left
+    anchors.right: countLabel.left
+    text-align: left
     anchors.top: searchBar.bottom
     margin-top: 11
     color: #f6c681
@@ -408,8 +456,11 @@ UIWindow
     phantom: true
     font: cipsoftFont
     height: 16
+    width: 140
+    text-align: right
     anchors.right: parent.right
-    anchors.top: heading.top
+    anchors.top: searchBar.bottom
+    margin-top: 11
     color: #65dec0
     text: 0 enabled
 
@@ -585,9 +636,12 @@ local function render()
   end
   counts.enabled = enabled
   for key, nav in pairs(navigation) do
-    nav.button:setText(nav.title .. '  (' .. (counts[key] or 0) .. ')')
-    nav.button:setBackgroundColor(selected == key and '#905032' or '#382a23')
-    if selected == key then window.heading:setText(nav.title .. '   /   ' .. shown .. ' shown') end
+    local current = selected == key
+    nav.button.marker:setVisible(current)
+    nav.button.captionLabel:setColor(current and '#ffda94' or '#e4dbcf')
+    nav.button.totalLabel:setText(tostring(counts[key] or 0))
+    nav.button.totalLabel:setColor(current and '#ffda94' or '#c4b5a2')
+    if current then window.heading:setText(nav.title .. '   /   ' .. shown .. ' shown') end
   end
   window.countLabel:setText(enabled .. ' of ' .. #rows .. ' enabled')
   window.empty:setVisible(shown == 0 and not busy and not (failure and #rows == 0))
@@ -597,10 +651,8 @@ local function render()
 end
 
 local function addView(key, title)
-  local button = g_ui.createWidget('Button', window.buttonPanel)
-  button:setHeight(32)
-  button:setMarginBottom(6)
-  button:setColor('#ffe8c9')
+  local button = g_ui.loadUIFromString(viewButtonUI, window.buttonPanel)
+  button.captionLabel:setText(title)
   navigation[key] = {button = button, title = title}
   button.onClick = function()
     selected = key
@@ -614,7 +666,13 @@ local function addCard(category, name, item)
   local author = item.author or 'Unknown'
   local description = item.description or ''
   card.textToSet:setText(name)
-  card.authorLabel:setText(category .. '   /   by ' .. author)
+  local groupTitle = category == 'PartyStuff' and 'Party' or category
+  card.authorLabel:setText(groupTitle .. '   /   ' .. author)
+  -- Reserve a second line for longer descriptions beside the action button.
+  if #description > 60 then
+    card:setHeight(80)
+    card.summary:setHeight(32)
+  end
   card.summary:setText(description)
   card:setTooltip(name .. '\n' .. description .. '\n' .. item.url)
   table.insert(rows, {card = card, item = item, group = 'category:' .. category,
@@ -640,7 +698,7 @@ function script_bot.onLoading(previous)
   addView('enabled', 'Enabled')
   local added, existing = {}, {}
   for _, category in ipairs(sortedKeys(script_manager._cache)) do
-    addView('category:' .. category, category)
+    addView('category:' .. category, category == 'PartyStuff' and 'Party' or category)
     local items = script_manager._cache[category]
     for _, name in ipairs(sortedKeys(items)) do
       local isNew = previous and not (previous[category] and previous[category][name])
