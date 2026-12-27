@@ -1,7 +1,8 @@
+local settings = downloadOptions or {}
 
 local hpPercent = 99
 macro(50, "Heal Spell",  function()
-  if (hppercent() <= hpPercent) then
+  if (hppercent() <= (settings.hp or hpPercent)) then
   say(storage.HealText)
 end
 end)

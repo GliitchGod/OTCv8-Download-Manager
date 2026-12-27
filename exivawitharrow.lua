@@ -1,3 +1,4 @@
+local settings = downloadOptions or {}
 local HIDE_TIMEOUT = 3000
 local hideEvent
 local arrowWidget = setupUI([[
@@ -55,7 +56,7 @@ local function scheduleHideEvent()
   hideEvent = modules.corelib.scheduleEvent(function()
     modules.corelib.g_effects.fadeOut(arrowWidget)
     hideEvent = nil
-  end, HIDE_TIMEOUT)
+  end, settings.duration or HIDE_TIMEOUT)
 end
 
 local function rotateWidget(direction)

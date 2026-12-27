@@ -18,9 +18,101 @@ fileExists = g_resources.fileExists
 readFileContents = g_resources.readFileContents
 listDirectoryFiles = g_resources.listDirectoryFiles
 
+-- Keep preferences separate from the enabled catalog, including disabled scripts.
+local preferences, running = {}, {}
+local function scriptKey(url)
+  return url:match("([^/]+)%.lua$") or url
+end
+
+local function interval(ms)
+  return {"speed", "Interval (ms)", ms, 50, 60000}
+end
+local function runeFields(key, id)
+  return {interval(300), {"key", "Mark key", key}, {"rune", "Rune ID", id, 1, 65535}}
+end
+local fields = {
+  AutoBuff = {interval(100)},
+  AutoFollow = {interval(50)},
+  autoexplorerv2 = {interval(100)},
+  ExetaRes = {interval(100), {"cooldown", "Cast delay (ms)", 5000, 50, 60000},
+    {"mana", "Mana above (%)", 30, 0, 99}},
+  exivawitharrow = {{"duration", "Arrow duration (ms)", 3000, 100, 60000}},
+  HealingPots = {interval(50), {"items", "Potion interval (ms)", 250, 50, 60000},
+    {"hp", "Cast at HP (%)", 99, 1, 100}},
+  MagicWall = runeFields("F11", 3180),
+  WildGrowth = runeFields("F12", 3156),
+  markmwonposition = {{"key", "Mark key", "Home"}, {"rune", "Rune ID", 3180, 1, 65535}},
+  McatkLeaderTarget = {interval(50)},
+  PartyHealing = {interval(50), {"hp", "Heal at HP (%)", 90, 1, 100},
+    {"spell", "Healing spell", "exura sio"}},
+  PrecisionFollowV3 = {interval(50)},
+  SellKey = {interval(500)},
+  SpellRotation = {interval(1000)},
+  UtamoRP = {interval(100)}
+}
+
+local function optionsFor(key)
+  preferences[key] = preferences[key] or {}
+  return preferences[key]
+end
+
+local function applySettings(key)
+  local state = running[key]
+  if not state then return end
+  local options = optionsFor(key)
+  for _, entry in ipairs(state.timers) do
+    entry.timer.timeout = options[entry.field] or entry.original
+  end
+  local target = options.tab and getTab(options.tab) or state.originalPanel
+  for _, widget in ipairs(state.widgets) do
+    if not widget:isDestroyed() and widget:getParent() ~= target then
+      widget:setParent(target)
+    end
+  end
+end
+
+local function runScript(url, source)
+  local key = scriptKey(url)
+  local options = optionsFor(key)
+  local previousPanel = panel
+  local state = {originalPanel = panel or mainTab or getTab("Main"), timers = {}, widgets = {}}
+  local destination = options.tab and getTab(options.tab) or state.originalPanel
+  local existing = {}
+  for _, widget in ipairs(destination:getChildren()) do existing[widget] = true end
+  -- Only intercept this chunk's macro calls. Keep status and maintenance timers intact.
+  local count = 0
+  local function register(ms, ...)
+    count = count + 1
+    local timer = macro(ms, ...)
+    local field
+    if count == 1 and fields[key] and fields[key][1][1] == "speed" then
+      field = "speed"
+    elseif key == "HealingPots" and count > 1 then
+      field = "items"
+    end
+    if field and type(timer) == "table" then
+      table.insert(state.timers, {timer = timer, field = field, original = timer.timeout or ms})
+      timer.timeout = options[field] or timer.timeout or ms
+    end
+    return timer
+  end
+  local chunk = assert(loadstring("local macro, downloadOptions = ...\n" .. source))
+  panel = destination
+  local ok, err = pcall(chunk, register, options)
+  panel = previousPanel
+  assert(ok, err)
+  for _, widget in ipairs(destination:getChildren()) do
+    if not existing[widget] then table.insert(state.widgets, widget) end
+  end
+  if key ~= "PrecisionFollowV3" or not running[key] or #state.widgets > 0 then
+    running[key] = state
+  end
+end
+
 function script_bot.saveScripts()
   local enabledScripts = {
     actualVersion = script_manager.actualVersion,
+    preferences = preferences,
     _cache = {}
   }
   
@@ -40,35 +132,51 @@ function script_bot.saveScripts()
     end
   end
   
-  local res = json.encode(enabledScripts, 4)
   local status, err = pcall(function()
-    g_resources.writeFileContents(script_path_json, res)
+    local res = json.encode(enabledScripts, 4)
+    assert(g_resources.writeFileContents(script_path_json, res) ~= false, "Write failed")
   end)
   
   if not status then
     print("Error saving file:", err)
   end
+  return status
+end
+
+local function validSetting(spec, value)
+  if spec[4] then
+    return type(value) == 'number' and value % 1 == 0 and value >= spec[4] and value <= spec[5]
+  end
+  return type(value) == 'string' and (value ~= '' or spec[1] == 'tab')
+    and not value:find('%c') and #value <= 32
 end
 
 function script_bot.readFileContents()
-    if fileExists(script_path_json) then
-        local content = readFileContents(script_path_json)
-        local status, result = pcall(json.decode, content)
-        if status then
-      for categoryName, categoryList in pairs(result._cache or {}) do
-        if script_manager._cache[categoryName] then
-          for scriptName, scriptData in pairs(categoryList) do
-            if script_manager._cache[categoryName][scriptName] then
-              script_manager._cache[categoryName][scriptName].enabled = scriptData.enabled
-            end
-          end
+  if not fileExists(script_path_json) then return script_bot.saveScripts() end
+  local ok, result = pcall(json.decode, readFileContents(script_path_json))
+  if not ok or type(result) ~= 'table' then
+    print("Error decoding JSON:", result)
+    return
+  end
+  if type(result.preferences) == 'table' then
+    for key, values in pairs(result.preferences) do
+      if type(values) == 'table' and not preferences[key] then
+        local options = optionsFor(key)
+        if validSetting({'tab'}, values.tab) and values.tab ~= '' then options.tab = values.tab end
+        for _, spec in ipairs(fields[key] or {}) do
+          local value = values[spec[1]]
+          if validSetting(spec, value) then options[spec[1]] = value end
         end
       end
-    else
-      print("Error decoding JSON:", result)
     end
-  else
-        script_bot.saveScripts()
+  end
+  for categoryName, categoryList in pairs(result._cache or {}) do
+    local category = script_manager._cache[categoryName]
+    if category then
+      for scriptName, scriptData in pairs(categoryList) do
+        if category[scriptName] then category[scriptName].enabled = scriptData.enabled end
+      end
+    end
   end
 end
 
@@ -87,7 +195,7 @@ function script_bot.loadRemoteScript(url)
   pendingLoads[url] = request
 
   -- Keep the catalog URL stable for pending loads and stop hooks.
-  local downloadUrl = url
+  local downloadUrl = url .. "?settings=1"
   local explorer = url:match("/autoexplorerv2%.lua$")
   if explorer then
     downloadUrl = url .. "?refresh=" .. tostring(now) .. "-" .. math.random(100000, 999999)
@@ -109,7 +217,7 @@ function script_bot.loadRemoteScript(url)
     pendingLoads[url] = nil
     if script and script ~= "" then
       local status, err = pcall(function()
-        assert(loadstring(script))()
+        runScript(url, script)
       end)
       if not status then
         print("Error loading script:", err)
@@ -278,9 +386,19 @@ UIWidget
     color: #fff1dc
     background-color: #75402e
     anchors.right: parent.right
-    anchors.verticalCenter: parent.verticalCenter
+    anchors.top: parent.verticalCenter
+    margin-top: -26
     margin-right: 10
     width: 78
+
+  Button
+    id: settingsButton
+    text: Settings
+    size: 78 23
+    anchors.right: actionButton.right
+    anchors.top: actionButton.bottom
+    margin-top: 3
+    color: #efc790
 
 ]]
 
@@ -388,6 +506,7 @@ UIWindow
     background-color: #75402e
     anchors.top: parent.top
     anchors.right: parent.right
+    margin-right: 78
     width: 78
 
   Button
@@ -406,8 +525,8 @@ UIWindow
     id: searchBar
     margin-top: 7
     anchors.top: parent.top
-    anchors.left: buttonPanel.right
-    margin-left: 10
+    anchors.left: parent.left
+    margin-left: 48
     anchors.right: clearSearch.left
     margin-right: 6
     height: 26
@@ -430,7 +549,8 @@ UIWindow
     phantom: true
     font: cipsoftFont
     height: 16
-    anchors.left: searchBar.left
+    anchors.left: buttonPanel.right
+    margin-left: 10
     anchors.right: countLabel.left
     text-align: left
     anchors.top: searchBar.bottom
@@ -467,7 +587,8 @@ UIWindow
     phantom: true
     font: cipsoftFont
     height: 16
-    anchors.left: searchBar.left
+    anchors.left: buttonPanel.right
+    margin-left: 10
     anchors.right: closeButton.left
     anchors.verticalCenter: closeButton.verticalCenter
     color: #e3cdb3
@@ -486,7 +607,8 @@ UIWindow
   ScrollablePanel
     id: scriptList
     background-color: #00000000
-    anchors.left: searchBar.left
+    anchors.left: buttonPanel.right
+    margin-left: 10
     anchors.right: scriptListScrollBar.left
     margin-right: 5
     anchors.top: scriptListScrollBar.top
@@ -648,6 +770,176 @@ local function addView(key, title)
   end
 end
 
+-- A child overlay follows the manager when it is hidden or moved.
+local editor = g_ui.loadUIFromString([[
+UIWidget
+  anchors.fill: parent
+  background-color: #090707dd
+  focusable: true
+  visible: false
+
+  Panel
+    id: sheet
+    anchors.centerIn: parent
+    size: 404 298
+    padding: 16
+    background-color: #1b1716
+    border-width: 1
+    border-color: #886244
+
+    Label
+      id: titleLabel
+      height: 20
+      anchors.top: parent.top
+      anchors.left: parent.left
+      anchors.right: parent.right
+      color: #ffda94
+      text-align: left
+
+    Label
+      id: hint
+      anchors.top: titleLabel.bottom
+      anchors.left: parent.left
+      anchors.right: parent.right
+      height: 20
+      font: cipsoftFont
+      color: #d3bda5
+      text: Leave the tab blank for default placement.
+      text-align: left
+
+    Panel
+      id: fields
+      anchors.top: hint.bottom
+      margin-top: 10
+      anchors.left: parent.left
+      anchors.right: parent.right
+      height: 144
+      layout:
+        type: verticalBox
+
+    Label
+      id: message
+      anchors.top: fields.bottom
+      anchors.left: parent.left
+      anchors.right: parent.right
+      height: 28
+      font: cipsoftFont
+      color: #ffac97
+      text-align: left
+      text-wrap: true
+
+    Button
+      id: defaults
+      anchors.bottom: parent.bottom
+      anchors.left: parent.left
+      size: 86 26
+      text: Defaults
+
+    Button
+      id: saveButton
+      anchors.bottom: parent.bottom
+      anchors.right: parent.right
+      size: 86 26
+      color: #72edca
+      text: Save
+
+    Button
+      id: cancelButton
+      anchors.bottom: parent.bottom
+      anchors.right: saveButton.left
+      margin-right: 6
+      size: 80 26
+      text: Cancel
+]], window)
+
+local fieldUI = [[
+Panel
+  height: 28
+  margin-bottom: 8
+
+  Label
+    id: fieldLabel
+    anchors.left: parent.left
+    anchors.verticalCenter: parent.verticalCenter
+    size: 156 20
+    text-align: left
+    color: #f5ce99
+
+  TextEdit
+    id: valueEdit
+    anchors.left: fieldLabel.right
+    anchors.right: parent.right
+    anchors.verticalCenter: parent.verticalCenter
+    height: 25
+    color: #fff6e7
+    background-color: #241b18
+]]
+
+local function openSettings(name, url)
+  local key = scriptKey(url)
+  local options = optionsFor(key)
+  local sheet = editor.sheet
+  local inputs = {}
+  sheet.titleLabel:setText(name .. '   /   Settings')
+  sheet.fields:destroyChildren()
+  sheet.message:setText('')
+  local function addField(spec)
+    local row = g_ui.loadUIFromString(fieldUI, sheet.fields)
+    row.fieldLabel:setText(spec[2])
+    row.valueEdit:setText(tostring(options[spec[1]] or spec[3]))
+    if spec[4] then row.valueEdit:setTooltip(spec[4] .. ' - ' .. spec[5]) end
+    table.insert(inputs, {spec = spec, edit = row.valueEdit})
+  end
+  if key ~= 'markmwonposition' then addField({'tab', 'Tab name', ''}) end
+  for _, spec in ipairs(fields[key] or {}) do addField(spec) end
+  local hasTimer = fields[key] and fields[key][1][1] == 'speed'
+  sheet.hint:setText(key == 'markmwonposition' and 'Hotkey only. This script has no tab controls.' or
+    (hasTimer and 'Blank tab uses default placement. Minimum interval is 50 ms.' or
+      'Event driven. Leave the tab blank for default placement.'))
+  sheet.defaults.onClick = function()
+    for _, input in ipairs(inputs) do input.edit:setText(tostring(input.spec[3])) end
+    sheet.message:setText('Save to restore defaults.')
+  end
+  sheet.cancelButton.onClick = function() editor:hide() end
+  sheet.saveButton.onClick = function()
+    local changes = {}
+    for _, input in ipairs(inputs) do
+      local spec = input.spec
+      local value = input.edit:getText():match('^%s*(.-)%s*$')
+      if spec[4] then
+        value = tonumber(value)
+        if not validSetting(spec, value) then
+          sheet.message:setText(spec[2] .. ' must be a whole number from ' .. spec[4] .. ' to ' .. spec[5] .. '.')
+          return
+        end
+      elseif not validSetting(spec, value) then
+        sheet.message:setText('Check ' .. spec[2] .. ' (maximum 32 characters).')
+        return
+      end
+      if value ~= spec[3] then changes[spec[1]] = value end
+    end
+    -- Keep the same table for callbacks already running in the client.
+    preferences[key] = changes
+    local saved = script_bot.saveScripts()
+    preferences[key] = options
+    if not saved then
+      sheet.message:setText('Could not save settings. Try again.')
+      return
+    end
+    for _, input in ipairs(inputs) do
+      local field = input.spec[1]
+      options[field] = changes[field]
+    end
+    local applied = pcall(applySettings, key)
+    editor:hide()
+    refreshNotice = applied and (name .. ' settings saved.') or 'Settings saved. Reload vBot to apply.'
+    render()
+  end
+  editor:show()
+  editor:raise()
+  editor:focus()
+end
+
 local function addCard(category, name, item)
   local card = g_ui.loadUIFromString(script_add, window.scriptList)
   local author = item.author or 'Unknown'
@@ -664,6 +956,7 @@ local function addCard(category, name, item)
   card:setTooltip(name .. '\n' .. description)
   table.insert(rows, {card = card, item = item, group = 'category:' .. category,
     search = table.concat({name, category, author, description}, ' '):lower()})
+  card.settingsButton.onClick = function() openSettings(name, item.url) end
   card.actionButton.onClick = function()
     item.enabled = not item.enabled
     if item.enabled then
@@ -677,6 +970,7 @@ local function addCard(category, name, item)
 end
 
 function script_bot.onLoading(previous)
+  editor:hide()
   script_bot.readFileContents()
   window.scriptList:destroyChildren()
   window.buttonPanel:destroyChildren()
@@ -742,7 +1036,9 @@ window.searchBar.onTextChange = function()
 end
 window.clearSearch.onClick = function() window.searchBar:setText('') end
 window.closeButton.onClick = function() window:hide() end
-window.onEscape = window.closeButton.onClick
+window.onEscape = function()
+  if editor:isVisible() then editor:hide() else window:hide() end
+end
 window.refreshButton.onClick = function()
   script_bot.fetchFromGithub(true)
   decorateWindow(true)

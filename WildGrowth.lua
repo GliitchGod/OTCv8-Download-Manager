@@ -1,3 +1,4 @@
+local settings = downloadOptions or {}
 
 local marked_tiles = {}
 local key = "F12"
@@ -19,7 +20,7 @@ local holdMWMacro = macro(300, "Wild Growth", function()
       end
       if tile:getPosition().z == posz() then
         if tile and tile:getText() == "MARKED" and tile:getTimer() <= 300 or (tile:getTopThing():getId() ~= 2130 and tile:getTopThing():getId() ~= 2130) then
-          useWith(3156, tile:getTopUseThing())
+          useWith(settings.rune or 3156, tile:getTopUseThing())
         end
       else
         table.remove(marked_tiles, tablefind(marked_tiles, tile))
@@ -31,13 +32,13 @@ end)
 local resetTimer = 0
 local resetTiles = false
 onKeyDown(function(keys)
-  if keys == key and resetTimer == 0 then
+  if keys:lower() == (settings.key or key):lower() and resetTimer == 0 then
     resetTimer = now
   end
 end)
 
 onKeyPress(function(keys)
-  if keys == key and (resetTimer - now) < -2500 then
+  if keys:lower() == (settings.key or key):lower() and (resetTimer - now) < -2500 then
     if table.getn(marked_tiles) ~= 0 then
       for i, tile in pairs(marked_tiles) do
         table.remove(marked_tiles, tablefind(marked_tiles, tile))
@@ -55,7 +56,7 @@ end)
 
 onKeyUp(function(keys)
   if holdMWMacro.isOn() then
-    if keys == key and not resetTiles then
+    if keys:lower() == (settings.key or key):lower() and not resetTiles then
       local tile = getTileUnderCursor()
       if tile then
         if tile:getText() == "MARKED" then

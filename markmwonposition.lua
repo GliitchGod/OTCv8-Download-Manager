@@ -1,3 +1,4 @@
+local settings = downloadOptions or {}
 --[Config]
 local setHK = "Home"
 local mwRuneId = 3180
@@ -7,7 +8,7 @@ local mwTile
 local detectTile
 onKeyPress(function(keys)
   keys = keys:lower()
-  if keys == setHK:lower() then
+  if keys == (settings.key or setHK):lower() then
     local tUnder = getTileUnderCursor()
     
     if not tUnder then return end
@@ -35,9 +36,10 @@ end)
 
 onCreaturePositionChange(function(creature, newPos, oldPos)
   if newPos and mwTile and detectTile and table.equals(newPos, detectTile:getPosition()) then
-    local item = findItem(mwRuneId)
+    local rune = settings.rune or mwRuneId
+    local item = findItem(rune)
     if not item then
-      item = Item.create(mwRuneId)
+      item = Item.create(rune)
     end
     g_game.useWith(item, mwTile:getGround())
   end

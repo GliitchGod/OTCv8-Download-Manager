@@ -1,3 +1,4 @@
+local settings = downloadOptions or {}
 local macroName = 'Exeta Res';
 local macroDelay = 100;
 
@@ -5,8 +6,8 @@ local macroDelay = 100;
 macro(macroDelay, macroName, function()
     if g_game.isAttacking() and 
     distanceFromPlayer(g_game.getAttackingCreature():getPosition()) <= 1 and 
-    manapercent() > 30 then
+    manapercent() > (settings.mana or 30) then
         say("Exeta Res")
-        delay(5000)
+        delay(settings.cooldown or 5000)
     end
 end)

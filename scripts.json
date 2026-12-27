@@ -23,19 +23,19 @@
         "Utility": {
             "Auto Magic Wall": {
                 "url": "https://raw.githubusercontent.com/GliitchGod/OTCv8-Download-Manager/refs/heads/main/MagicWall.lua",
-                "description": "Mark tile with f11 to auto cast mwall",
+                "description": "Mark a tile for Magic Wall. Default key is F11.",
                 "author": "Astro",
                 "enabled": false
             },
             "Auto Wild Growth": {
                 "url": "https://raw.githubusercontent.com/GliitchGod/OTCv8-Download-Manager/refs/heads/main/WildGrowth.lua",
-                "description": "Mark tile with f12 to auto cast wild growth",
+                "description": "Mark a tile for Wild Growth. Default key is F12.",
                 "author": "Astro",
                 "enabled": false
             },
             "Auto Mark MW": {
                 "url": "https://raw.githubusercontent.com/GliitchGod/OTCv8-Download-Manager/refs/heads/main/markmwonposition.lua",
-                "description": "mark tiles with HOME button to trigger mw on walk positions",
+                "description": "Mark a wall and trigger tile. Default key is Home.",
                 "author": "saad",
                 "enabled": false
             }
@@ -49,7 +49,7 @@
             },
             "Auto Pot": {
                 "url": "https://raw.githubusercontent.com/GliitchGod/OTCv8-Download-Manager/refs/heads/main/HealingPots.lua",
-                "description": "Adds healing potions to Main",
+                "description": "Configure healing spells and potions.",
                 "author": "Kratos",
                 "enabled": false
             },
@@ -99,7 +99,7 @@
             },
             "Party Heal": {
                 "url": "https://raw.githubusercontent.com/GliitchGod/OTCv8-Download-Manager/refs/heads/main/PartyHealing.lua",
-                "description": "Heals party members based on 90% HP",
+                "description": "Heal party members at your chosen HP threshold.",
                 "author": "saad",
                 "enabled": false
             }

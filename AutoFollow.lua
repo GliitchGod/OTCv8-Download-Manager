@@ -1,3 +1,4 @@
+local settings = downloadOptions or {}
 local panelName = "PrecisionFollow"
 
 storage[panelName] = storage[panelName] or {}
@@ -292,7 +293,7 @@ end
 local function followLoop()
   if storage[panelName].enabled and followEnabled then
     doFollow()
-    schedule(50, followLoop)
+    schedule(settings.speed or 50, followLoop)
   end
 end
 
