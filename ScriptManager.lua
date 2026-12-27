@@ -33,6 +33,7 @@ end
 local fields = {
   AutoBuff = {interval(100)},
   AutoUse = {interval(200)},
+  RewardBags = {interval(250), {"key", "Mark tile key", "F10"}},
   AutoFollow = {interval(50)},
   autoexplorerv2 = {interval(100)},
   ExetaRes = {interval(100), {"cooldown", "Cast delay (ms)", 5000, 50, 60000},

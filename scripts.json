@@ -53,6 +53,12 @@
                 "author": "Kratos",
                 "enabled": false
             },
+            "Reward Bags": {
+                "url": "https://raw.githubusercontent.com/GliitchGod/OTCv8-Download-Manager/refs/heads/main/RewardBags.lua",
+                "description": "Loot nearby bags (19202) into your backpack. F10 marks the empty bag tile.",
+                "author": "Kratos",
+                "enabled": false
+            },
             "Auto Pot": {
                 "url": "https://raw.githubusercontent.com/GliitchGod/OTCv8-Download-Manager/refs/heads/main/HealingPots.lua",
                 "description": "Configure healing spells and potions.",
