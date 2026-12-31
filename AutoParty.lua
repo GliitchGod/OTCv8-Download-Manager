@@ -1,3 +1,9 @@
+local function showAnimated(w)
+  if script_bot and script_bot.showWindow then script_bot.showWindow(w) else w:show() end
+end
+local function hideAnimated(w)
+  if script_bot and script_bot.hideWindow then script_bot.hideWindow(w) else w:hide() end
+end
 --[[
   Script made by Lee (Discord: l33_) - www.trainorcreations.com
   If you want to support my work, feel free to donate at https://trainorcreations.com/donate
@@ -195,7 +201,7 @@ if rootWidget then
     autoPartyListWindow:hide()
 
     autopartyui.editPlayerList.onClick = function(widget)
-        autoPartyListWindow:show()
+        showAnimated(autoPartyListWindow)
         autoPartyListWindow:raise()
         autoPartyListWindow:focus()
     end
@@ -209,7 +215,7 @@ if rootWidget then
     end
 
     autoPartyListWindow.closeButton.onClick = function(widget)
-        autoPartyListWindow:hide()
+        hideAnimated(autoPartyListWindow)
     end
 
     if storage[panelName].autoPartyList and #storage[panelName].autoPartyList > 0 then

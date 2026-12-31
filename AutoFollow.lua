@@ -1,3 +1,9 @@
+local function showAnimated(w)
+  if script_bot and script_bot.showWindow then script_bot.showWindow(w) else w:show() end
+end
+local function hideAnimated(w)
+  if script_bot and script_bot.hideWindow then script_bot.hideWindow(w) else w:hide() end
+end
 local settings = downloadOptions or {}
 local panelName = "PrecisionFollow"
 
@@ -368,6 +374,7 @@ g_ui.importStyleFromString(setupHeader .. [[
     color: #ffda94
 
   Button
+    id: effectCloseButton
     size: 78 26
     !text: tr('Close')
     color: #fff1dc
@@ -622,6 +629,7 @@ local settingsWindow
 panel.setup.onClick = function(widget)
   if not settingsWindow or settingsWindow:isDestroyed() then
     settingsWindow = createSetup('PrecisionFollowSettings')
+    settingsWindow.effectCloseButton.onClick = function() hideAnimated(settingsWindow) end
   end
 
   -- Remove mainLeader references
@@ -677,7 +685,7 @@ panel.setup.onClick = function(widget)
     storage[panelName].spells.levitateDown = text
   end
   
-  settingsWindow:show()
+  showAnimated(settingsWindow)
   settingsWindow:raise()
   settingsWindow:focus()
 end
@@ -749,4 +757,21 @@ leader = getCreatureByName(getFollowName())
 if storage[panelName].enabled then
   followEnabled = true
   followLoop()
+end
+
+-- Download Manager can stop/restart the scheduled loop without losing settings.
+if script_bot then
+  function script_bot.AutoFollow_stop()
+    followEnabled = false
+    if settingsWindow and not settingsWindow:isDestroyed() then settingsWindow:hide() end
+  end
+
+  function script_bot.AutoFollow_resume()
+    followEnabled = storage[panelName].enabled == true
+    panel.title:setOn(followEnabled)
+    if followEnabled then
+      leader = getCreatureByName(getFollowName())
+      followLoop()
+    end
+  end
 end

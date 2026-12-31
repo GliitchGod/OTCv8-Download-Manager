@@ -1,3 +1,13 @@
+local function showAnimated(w)
+  if script_bot and script_bot.showWindow then script_bot.showWindow(w) else w:show() end
+end
+local function hideAnimated(w)
+  if script_bot and script_bot.hideWindow then script_bot.hideWindow(w) else w:hide() end
+end
+local function isAnimatedOpen(w)
+  if script_bot and script_bot.isWindowOpen then return script_bot.isWindowOpen(w) end
+  return w:isVisible()
+end
 local manager = script_bot or {}
 if manager.AutoUse_resume then
   manager.AutoUse_resume()
@@ -286,7 +296,7 @@ local function collect()
   return true
 end
 bar.setup.onClick=function()
-  if not win:isVisible() then
+  if not isAnimatedOpen(win) then
     draft={}
     for i=1,total do
       local s=cfg.slots[i] or blank()
@@ -294,7 +304,7 @@ bar.setup.onClick=function()
         itemTarget=s.itemTarget == true,targetId=s.targetId or 0}
     end
     render()
-    win:show()
+    showAnimated(win)
   end
   win:raise()
   win:focus()
@@ -318,7 +328,7 @@ local function saveAndClose()
         old.targetId~=s.targetId then due[i]=nil end
   end
   for i=1,total do cfg.slots[i]=draft[i] end
-  win:hide()
+  hideAnimated(win)
   updateBar()
 end
 win.onEscape=saveAndClose
@@ -341,7 +351,7 @@ function manager.AutoUse_resume()
 end
 
 macro(200,function()
-  if not running or not cfg.enabled or win:isVisible() or now<nextAction then return end
+  if not running or not cfg.enabled or isAnimatedOpen(win) or now<nextAction then return end
   for offset=0,total-1 do
     local i=(cursor-1+offset)%total+1
     local s=cfg.slots[i]

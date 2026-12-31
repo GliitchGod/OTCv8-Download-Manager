@@ -1,3 +1,9 @@
+local function showAnimated(w)
+  if script_bot and script_bot.showWindow then script_bot.showWindow(w) else w:show() end
+end
+local function hideAnimated(w)
+  if script_bot and script_bot.hideWindow then script_bot.hideWindow(w) else w:hide() end
+end
 
 if script_bot and script_bot.autoexplorerv2_stop then
   script_bot.autoexplorerv2_stop()
@@ -898,6 +904,7 @@ Panel
 local rootWidget = g_ui.getRootWidget()
 local settingsWindow = createSetup('AutoExplorerSettings')
 settingsWindow:hide()
+settingsWindow.close.onClick = function() hideAnimated(settingsWindow) end
 
 local box = settingsWindow.avoidBox
 local itemPage = 1
@@ -1167,7 +1174,7 @@ ui.setup.onClick = function()
 
   refreshAvoidItemsList()
 
-  settingsWindow:show()
+  showAnimated(settingsWindow)
   refreshStatus()
   settingsWindow:raise()
   settingsWindow:focus()

@@ -1,3 +1,13 @@
+local function showAnimated(w)
+  if script_bot and script_bot.showWindow then script_bot.showWindow(w) else w:show() end
+end
+local function hideAnimated(w)
+  if script_bot and script_bot.hideWindow then script_bot.hideWindow(w) else w:hide() end
+end
+local function isAnimatedOpen(w)
+  if script_bot and script_bot.isWindowOpen then return script_bot.isWindowOpen(w) end
+  return w:isVisible()
+end
 local manager = script_bot or {}
 if manager.PrecisionFollowV3_resume then
   manager.PrecisionFollowV3_resume()
@@ -1485,7 +1495,7 @@ end
 
 local function closeAndSave()
   saveSettings()
-  win:hide()
+  hideAnimated(win)
   status()
 end
 
@@ -1493,7 +1503,7 @@ win.onEscape=closeAndSave
 footer.closeBtn.onClick=closeAndSave
 
 local function open()
-  if not win:isVisible() then
+  if not isAnimatedOpen(win) then
     basic.leaderName:setText(validName() and trimmed(cfg.leaders.followName) or "")
     setGap(cfg.leaders.followDistance)
     for _,f in ipairs(options) do timing[f[1]]:setText(tostring(cfg.delays[f[1]])) end
@@ -1502,7 +1512,7 @@ local function open()
       sharing[key]=cfg.other[key]==true
       basic[key]:setOn(sharing[key])
     end
-    win:show()
+    showAnimated(win)
     selectPage(1)
   end
   win:raise()
