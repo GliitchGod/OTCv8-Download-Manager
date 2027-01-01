@@ -38,6 +38,7 @@ storage[panelName].spells.levitateUp = storage[panelName].spells.levitateUp or "
 storage[panelName].spells.levitateDown = storage[panelName].spells.levitateDown or "Exani Hur Down"
 
 local cfg = storage[panelName]
+cfg.leaders.voiceName = cfg.leaders.voiceName or ""
 local function trimmed(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 local function getFollowName() return trimmed(cfg.leaders.followName):lower() end
 cfg.leaders.followDistance = math.max(1, math.min(5, math.floor(tonumber(cfg.leaders.followDistance) or 2)))
@@ -1204,6 +1205,33 @@ local style=setupHeader .. [[
       text: Copy uses as follower
       tooltip: Repeats the leader's nearby map interactions.
 
+    Label
+      id: voiceTitle
+      color: #f5ce99
+      anchors.top: shareUse.bottom
+      anchors.left: parent.left
+      margin-top: 12
+      width: 112
+      height: 22
+      text: Voice Leader
+
+    BotTextEdit
+      id: voiceName
+      anchors.top: voiceTitle.top
+      anchors.left: voiceTitle.right
+      anchors.right: parent.right
+      height: 22
+      tooltip: Authorized chat sender. Leave empty to disable commands.
+
+    Label
+      id: voiceHelp
+      anchors.top: voiceName.bottom
+      anchors.left: parent.left
+      anchors.right: parent.right
+      margin-top: 4
+      height: 16
+      text: Chat commands: follow / stop
+
   Panel
     id: timing
     anchors.top: navBar.bottom
@@ -1462,6 +1490,7 @@ local function saveSettings()
   cfg.leaders.followDistance=gap
   cfg.other.shareUse=sharing.shareUse
   cfg.other.copyUse=sharing.copyUse
+  cfg.leaders.voiceName=trimmed(basic.voiceName:getText())
 
   for _,f in ipairs(options) do
     local n=tonumber(timing[f[1]]:getText())
@@ -1504,6 +1533,7 @@ footer.closeBtn.onClick=closeAndSave
 
 local function open()
   if not isAnimatedOpen(win) then
+    basic.voiceName:setText(cfg.leaders.voiceName)
     basic.leaderName:setText(validName() and trimmed(cfg.leaders.followName) or "")
     setGap(cfg.leaders.followDistance)
     for _,f in ipairs(options) do timing[f[1]]:setText(tostring(cfg.delays[f[1]])) end
@@ -1520,20 +1550,32 @@ local function open()
   status()
 end
 panel.setup.onClick=open
+local function setFollowing(enabled)
+  if enabled and not validName() then return false end
+  if cfg.enabled ~= enabled then
+    cfg.enabled=enabled
+    forget()
+    state=enabled and "Looking for leader" or "Paused"
+  end
+  status()
+  return true
+end
 local function toggle()
   if not validName() then open() footer.note:setText("Enter a leader name first.") return end
-  cfg.enabled=not cfg.enabled
-  forget()
-  state=cfg.enabled and "Looking for leader" or "Paused"
-  status()
+  setFollowing(not cfg.enabled)
 end
 panel.title.onClick=toggle
 
 if onTalk then
   onTalk(function(name,level,mode,text,channel,at)
-    if not running() or type(name)~="string" or name:lower()~=getFollowName()
-       or type(text)~="string" then return end
-    local words=trimmed(text:lower():gsub("[!%.]+$","")):gsub("%s+"," ")
+    if not active or type(name)~="string" or type(text)~="string" then return end
+    local words=trimmed(trimmed(text:lower()):gsub("[!%.]+$","")):gsub("%s+"," ")
+    local voice=trimmed(cfg.leaders.voiceName):lower()
+    if voice~="" and trimmed(name):lower()==voice then
+      if words=="follow" then setFollowing(true) return end
+      if words=="stop" then setFollowing(false) return end
+    end
+    if not running() or name:lower()~=getFollowName() then return end
     if words~="" and words==trimmed(cfg.spells.magicRope:lower()):gsub("%s+"," ") then
       local exit=segments[1] and segments[1].exit
       local origin=at and at.x and at.x~=65535 and at.z and at or
