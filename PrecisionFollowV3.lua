@@ -195,6 +195,22 @@ local function useUpId(id)
   return custom.useUpIds[id] or contains(doors,id)
 end
 
+-- Find the actual clicked item, not just the top thing on a tile.
+local function itemAt(at,id)
+  local tile=g_map.getTile(at)
+  if not tile then return end
+  local function matches(obj)
+    return obj and (not obj.isItem or obj:isItem()) and obj:getId()==id
+  end
+  local top=tile:getTopUseThing()
+  if matches(top) then return top end
+  if tile.getItems then
+    for _,obj in ipairs(tile:getItems()) do if matches(obj) then return obj end end
+  end
+  local ground=tile:getGround()
+  if matches(ground) then return ground end
+end
+
 local function exactObject(at)
   local tile=g_map.getTile(at)
   if not tile then return end
@@ -219,7 +235,13 @@ local function exactObject(at)
     if tile.isWalkable and tile:isWalkable(true) then return "open",door end
     return "door",door
   end
-  if usable then return "use",usable end
+  -- All Use.Up IDs participate in door navigation. A non-walkable
+  -- known object on the leader's trail is a blocking interaction;
+  -- walkable ladders/switches remain normal use objects.
+  if usable then
+    if tile.isWalkable and not tile:isWalkable(true) then return "door",usable end
+    return "use",usable
+  end
   if down then return "down",down end
 end
 
@@ -605,7 +627,7 @@ if onRemoveThing and onAddThing then
   onRemoveThing(function(tile,obj)
     if not running() or not last or not tile or not obj or not obj:isItem() then return end
     local at=tile:getPosition()
-    if not at or dist(at,last)~=1 or not useUpId(obj:getId()) then return end
+    if not at or dist(at,last)>1 or not useUpId(obj:getId()) then return end
     if lastUse and same(lastUse.at,at) and now-lastUse.time<1500 then return end
     local seg=segments[#segments]
     if not seg or (not visible and now-seenAt>500) then return end
@@ -628,77 +650,180 @@ local function recentChange(seg)
   return observed and observed.seg==seg and now-observed.time<math.min(10000,cfg.delays.memory*1000)
 end
 
+-- Local use journal. A short history prevents a second leader action from
+-- overwriting the first before a slower follower reaches it. When available,
+-- the OS temp directory is shared even by separate OTC resource profiles.
+local useBus={serial=0,readAfter=0,seen={},history={},ttl=30,
+              session=tostring(os.time())..":"..tostring({}):gsub("[^%w]","")}
 local function actionFile(name)
-  return "/scripts_storage/pf_use_"..name:lower():gsub("[^%w]","_")..".json"
+  return "pf_use_v3_"..name:lower():gsub(".",function(c) return string.format("%02x",c:byte()) end)..".json"
 end
-local serial,readAfter,consumed=0,0,nil
+local function commonFile(name)
+  if not io or not io.open or not os.getenv then return end
+  local ok,dir=pcall(function() return os.getenv("TEMP") or os.getenv("TMPDIR") or os.getenv("TMP") end)
+  if ok and type(dir)=="string" and dir~="" then return dir.."/"..actionFile(name) end
+end
+local function writeUseJournal(name,bytes)
+  local commonOk,localOk=false,false
+  local path=commonFile(name)
+  if path then
+    commonOk=pcall(function()
+      local f=assert(io.open(path,"wb"))
+      local ok=f:write(bytes)
+      local closed=f:close()
+      assert(ok and closed)
+    end)
+  end
+  localOk=pcall(function()
+    -- fileExists is not a directory test on all OTCv8 builds.
+    pcall(g_resources.makeDir,"/scripts_storage/")
+    assert(g_resources.writeFileContents("/scripts_storage/"..actionFile(name),bytes)~=false)
+  end)
+  return commonOk,localOk
+end
+local function readUseJournal(name)
+  local result={}
+  local function add(bytes)
+    if type(bytes)~="string" or #bytes>65536 then return end
+    local ok,data=pcall(json.decode,bytes)
+    if ok and type(data)=="table" and type(data.events)=="table" then
+      for _,event in ipairs(data.events) do result[#result+1]=event end
+    end
+  end
+  local path=commonFile(name)
+  if path then pcall(function()
+    local f=io.open(path,"rb")
+    if not f then return end
+    local bytes=f:read(65537)
+    f:close()
+    add(bytes)
+  end) end
+  pcall(function()
+    local file="/scripts_storage/"..actionFile(name)
+    if g_resources.fileExists(file) then add(g_resources.readFileContents(file)) end
+  end)
+  return result
+end
 if onUse then
   onUse(function(at,id)
-    if not active or not cfg.other.shareUse or running() or not at or not at.z
-       or at.x==65535 or not tonumber(id) or dist(player:getPosition(),at)>1 then return end
-    serial=serial+1
-    local ok=pcall(function()
-      local name=player:getName():lower()
-      if not g_resources.fileExists("/scripts_storage/") then g_resources.makeDir("/scripts_storage/") end
-      local data={name=name,at=copy(at),id=tonumber(id),stamp=os.time(),token=tostring(now).."-"..serial}
-      assert(g_resources.writeFileContents(actionFile(name),json.encode(data))~=false)
-    end)
-    if not ok then report("Cannot share local use") end
+    if not active or not cfg.other.shareUse or not validTile(at) then return end
+    -- Some forks pass an item instead of its numeric client ID.
+    if type(id)~="number" and type(id)~="string" then
+      local ok,value=pcall(function() return id:getId() end)
+      id=ok and value or nil
+    end
+    id=tonumber(id)
+    if not id or id<1 or id%1~=0 or dist(player:getPosition(),at)>7 then return end
+    -- Do not echo a use produced by our own follower.
+    if lastUse and same(lastUse.at,at) and now-lastUse.time<cfg.delays.use then return end
+    local name=player:getName():lower()
+    if useBus.name~=name then useBus.history={} useBus.name=name end
+    useBus.serial=useBus.serial+1
+    local stamp=os.time()
+    local events=useBus.history
+    while #events>=32 or (#events>0 and stamp-events[1].stamp>useBus.ttl) do table.remove(events,1) end
+    events[#events+1]={name=name,at=copy(at),origin=copy(player:getPosition()),id=id,stamp=stamp,
+      seq=useBus.serial,token=useBus.session..":"..useBus.serial}
+    local ok,bytes=pcall(json.encode,{events=events})
+    if not ok then report("Cannot encode shared use") return end
+    local common,localFile=writeUseJournal(name,bytes)
+    if common or localFile then
+      useBus.status="Shared "..id..(common and " (common)" or " (profile)")
+    else
+      useBus.status="Sharing failed"
+      report("Cannot share local use")
+    end
   end)
+else
+  useBus.status="onUse unavailable"
 end
 local function readUse(seg)
-  if not cfg.other.copyUse or now<readAfter then return end
-  readAfter=now+100
+  if not cfg.other.copyUse or now<useBus.readAfter then return end
+  useBus.readAfter=now+150
   local name=getFollowName()
-  local ok,data=pcall(function()
-    local file=actionFile(name)
-    if g_resources.fileExists(file) then return json.decode(g_resources.readFileContents(file)) end
+  local stamp=os.time()
+  for key,expires in pairs(useBus.seen) do if expires<stamp then useBus.seen[key]=nil end end
+  seg.useQueue=seg.useQueue or {}
+  local received=readUseJournal(name)
+  -- Each source returns chronological snapshots; sort merged snapshots too.
+  table.sort(received,function(a,b)
+    local aStamp=type(a)=="table" and tonumber(a.stamp) or 0
+    local bStamp=type(b)=="table" and tonumber(b.stamp) or 0
+    aStamp,bStamp=aStamp or 0,bStamp or 0
+    if aStamp~=bStamp then return aStamp<bStamp end
+    local aSeq=type(a)=="table" and tonumber(a.seq) or 0
+    local bSeq=type(b)=="table" and tonumber(b.seq) or 0
+    return (aSeq or 0)<(bSeq or 0)
   end)
-  if not ok or type(data)~="table" or data.name~=name or type(data.stamp)~="number"
-     or type(data.id)~="number" or type(data.at)~="table" or type(data.token)~="string" then return end
-  local key=name..data.stamp..data.token
-  if consumed==key or math.abs(os.time()-data.stamp)>3 then return end
-  local at=data.at
-  if type(at.x)~="number" or type(at.y)~="number" or at.z~=seg.z or at.x==65535 then return end
-  local near=false
-  for i=#seg.points,math.max(1,#seg.points-5),-1 do
-    if dist(seg.points[i],at)<=1 then near=true break end
+  for _,data in ipairs(received) do
+    if type(data)=="table" and data.name==name and type(data.stamp)=="number"
+       and math.abs(stamp-data.stamp)<=useBus.ttl and type(data.token)=="string"
+       and type(data.id)=="number" and data.id>0 and data.id%1==0
+       and type(data.at)=="table" and validTile(data.at) and data.at.z==seg.z then
+      local key=name..":"..data.token
+      if not useBus.seen[key] then
+        local near=false
+        -- Include the complete retained trail; the leader may already be upstairs.
+        for i=#seg.points,1,-1 do
+          if dist(seg.points[i],data.at)<=2 or (type(data.origin)=="table" and validTile(data.origin)
+             and dist(data.origin,data.at)<=7 and dist(seg.points[i],data.origin)<=1) then near=true break end
+        end
+        if near then
+          useBus.seen[key]=stamp+useBus.ttl
+          if #seg.useQueue>=32 then table.remove(seg.useQueue,1) end
+          seg.useQueue[#seg.useQueue+1]={at=copy(data.at),id=data.id,time=now,
+             expires=now+math.max(0,useBus.ttl-(stamp-data.stamp))*1000}
+          useBus.status="Received "..data.id
+        end
+      end
+    end
   end
-  if not near then return end
-  consumed=key
-  seg.shared={at=at,id=data.id,time=now}
 end
 local function copyUse(p,seg)
   if not cfg.other.copyUse then return false end
   readUse(seg)
-  local event=seg.shared
-  if not event or now-event.time>5000 then return false end
-  if event.done then return now-event.done<cfg.delays.use end
-  local at=event.at
-  local kind=exactObject(at)
-  if kind=="portal" or kind=="rope" or kind=="open" then return false end
-  local tile=g_map.getTile(at)
-  if not tile then return false end
-  local item=tile:getTopUseThing()
-  if not item or (item.isItem and not item:isItem()) or item:getId()~=event.id then
-
-    if seg.exit or missing then state="Waiting for item reset" return true end
-    return false
+  local queue=seg.useQueue or {}
+  while #queue>0 do
+    local event=queue[1]
+    local at=event.at
+    if now>event.expires then
+      table.remove(queue,1)
+    elseif dist(p,at)>18 then return false
+    else
+      local tile=g_map.getTile(at)
+      if not tile then return false end
+      local kind=exactObject(at)
+      local item=itemAt(at,event.id)
+      -- Never click an already open door, or invert a transformed switch.
+      if kind=="portal" or kind=="rope" or kind=="open" or not item then
+        -- A switch that changes state can reset after the leader crosses.
+        -- Keep the event briefly without blocking normal navigation.
+        if not item and kind~="open" and (seg.exit or missing) then
+          event.waitUntil=event.waitUntil or (now+2000)
+          if now<event.waitUntil then return false end
+        end
+        table.remove(queue,1)
+      elseif dist(p,at)>1 then
+        routeTo(p,at,1,seg.points)
+        return true
+      elseif now<nextUse then return true
+      else
+        cancelWalk()
+        table.remove(queue,1)
+        event.done=now
+        seg.shared=event
+        if recentChange(seg) and same(observed.at,at) then observed.tries=1 end
+        nextUse=now+cfg.delays.use
+        rememberUse(at)
+        state="Copied use "..event.id
+        useBus.status=state
+        g_game.use(item)
+        return true
+      end
+    end
   end
-  if item.getPosition and not same(item:getPosition(),at) then return false end
-  if dist(p,at)>1 then
-    routeTo(p,at,1,seg.points)
-    return true
-  end
-  if now<nextUse then return true end
-  cancelWalk()
-  event.done=now
-  if recentChange(seg) and same(observed.at,at) then observed.tries=1 end
-  nextUse=now+cfg.delays.use
-  rememberUse(at)
-  state="Copied use "..event.id
-  g_game.use(item)
-  return true
+  if seg.shared and now-seg.shared.done<cfg.delays.use then return true end
+  return false
 end
 
 local function preferClimb(step)
@@ -707,7 +832,13 @@ end
 local function allowUseGuess(step,seg,at,kind,item)
   if step==missing and not preferClimb(step) and (kind=="door" or kind=="open" or kind=="use") then return false end
   if not preferClimb(step) then return true end
-  if kind=="door" or kind=="open" then return false end
+  if kind=="open" then return false end
+  if kind=="door" or kind=="use" then
+    -- A known object exactly at a confirmed floor-change tile is useful
+    -- evidence; an explicit Hur Up utterance still wins over item guesses.
+    if not step.heard and not step.confirmed and same(at,step.at) and (step.to or step.assumeUp) then return true end
+    if kind=="door" then return recentChange(seg) and same(observed.at,at) end
+  end
   if kind~="use" then return true end
   local id=item:getId()
   if id==1948 then return true end
@@ -744,7 +875,7 @@ local function interact(p,step,seg)
   local kind,obj=exactObject(at)
   if not allowUseGuess(step,seg,at,kind,obj) then kind,obj=nil,nil end
 
-  if kind=="use" and obj:getId()==1948 and step~=observed then kind,obj=nil,nil end
+  if kind=="use" and obj:getId()==1948 and step~=observed and not step.to then kind,obj=nil,nil end
   if heardRope and same(heardRope.at,at) and math.abs(step.time-heardRope.time)<=2000 then
     step.magic=true
   end
@@ -794,13 +925,13 @@ local function interact(p,step,seg)
   end
   cancelWalk()
   if now<nextUse then return true end
-  if step.tries>=4 then state="Interaction failed - retry" return true end
+  if (step.tries or 0)>=4 then state="Interaction failed - retry" return true end
   if obj and obj.getPosition and not same(obj:getPosition(),at) then
     state="Waiting for tile update"
     return true
   end
   nextUse=now+cfg.delays.use
-  step.tries=step.tries+1
+  step.tries=(step.tries or 0)+1
   if rope then
     state="Using rope"
     useWith(cfg.other.ropeId,obj)
@@ -874,7 +1005,7 @@ local function crossing(p,seg)
     return
   end
   nextUse=now+math.max(500,cfg.delays.use)
-  step.tries=step.tries+1
+  step.tries=(step.tries or 0)+1
   do
     local spell=up and cfg.spells.levitateUp or cfg.spells.levitateDown
     if not step.dir or spell=="" or math.abs(step.to-p.z)~=1 then state="Waiting at crossing" return end
@@ -883,6 +1014,45 @@ local function crossing(p,seg)
       return segments[1]==seg and seg.exit==step and now-step.time<=cfg.delays.memory*1000
     end)
   end
+end
+
+-- Only use known blocking items on the actual leader trail, not arbitrary
+-- nearby doors. The first upcoming blocker takes priority over path walking.
+local function trailDoor(p,seg)
+  local step=seg.door
+  if step then
+    local kind=exactObject(step.at)
+    if same(p,step.at) or kind~="door" or dist(p,step.at)>8 then
+      seg.door=nil
+      nextWalk=0
+    elseif (step.tries or 0)>=4 then
+      if now<(step.retryAt or 0) then return false end
+      if not step.retryAt then step.retryAt=now+cfg.delays.followStop return false end
+      step.tries,step.retryAt=0,nil
+      return interact(p,step,seg)
+    else
+      return interact(p,step,seg)
+    end
+  end
+  if now<(seg.doorScanAt or 0) then return false end
+  seg.doorScanAt=now+150
+  local closest,near=1,math.huge
+  for i,q in ipairs(seg.points) do
+    local d=dist(p,q)
+    if d<=near then closest,near=i,d end
+  end
+  -- If two points are equally close, the blocked one may be just before
+  -- the nearest walkable point. Include it if it is directly in our way.
+  for i=math.max(1,closest-1),math.min(#seg.points,closest+18) do
+    local at=seg.points[i]
+    local d=dist(p,at)
+    if d>0 and d<=6 and (i>=closest or (d==1 and dist(at,last)<dist(p,last)))
+       and exactObject(at)=="door" then
+      seg.door={at=copy(at),tries=0,time=now}
+      if interact(p,seg.door,seg) then return true end
+    end
+  end
+  return false
 end
 
 local floor
@@ -913,8 +1083,11 @@ local function follow()
     elseif interact(p,seg.portal,seg) then return
     else seg.portal=nil end
   end
-  if not seg.onPortal and not (seg.exit and (preferClimb(seg.exit) or seg.exit.portal))
-     and not (missing and (preferClimb(missing) or missing.portal)) and copyUse(p,seg) then return end
+  -- A real spell/portal takes priority; an inferred floor change must not
+  -- discard the leader's actual ladder/switch activation.
+  if not seg.onPortal and not (seg.exit and (seg.exit.heard or seg.exit.portal))
+     and not (missing and (missing.heard or missing.confirmed or missing.portal)) and copyUse(p,seg) then return end
+  if (seg.exit or not visible or dist(p,last)>cfg.leaders.followDistance) and trailDoor(p,seg) then return end
   if seg.exit then crossing(p,seg) return end
   if visible and seg.onPortal and not same(p,last) then
     if not seg.entry or not same(seg.entry.at,last) then seg.entry={at=copy(last)} end
@@ -932,16 +1105,6 @@ local function follow()
   end
   local gap=visible and cfg.leaders.followDistance or 0
 
-  if visible and dist(p,last)>gap then
-    for i=#seg.points-1,math.max(1,#seg.points-12),-1 do
-      local at=seg.points[i]
-      if same(at,p) then break end
-      if dist(at,p)==1 and dist(at,last)<dist(p,last) and exactObject(at)=="door" then
-        if not seg.door or not same(seg.door.at,at) then seg.door={at=at,tries=0} end
-        if interact(p,seg.door,seg) then return end
-      end
-    end
-  end
   if dist(p,last)<=gap then
     cancelWalk()
     failures,lastFailure,nextWalk=0,nil,0
@@ -1191,7 +1354,7 @@ local style=setupHeader .. [[
       height: 22
       text-align: center
       text: Share uses as leader
-      tooltip: Shares nearby map item uses while follow is off.
+      tooltip: Shares nearby map item uses with local clients.
 
     BotSwitch
       id: copyUse
@@ -1203,7 +1366,7 @@ local style=setupHeader .. [[
       height: 22
       text-align: center
       text: Copy uses as follower
-      tooltip: Repeats the leader's nearby map interactions.
+      tooltip: Reads the leader's recent map interactions; known doors also work without sharing.
 
     Label
       id: voiceTitle
@@ -1437,6 +1600,10 @@ for _,key in ipairs({"shareUse","copyUse"}) do
   basic[key].onClick=function()
     sharing[key]=not sharing[key]
     basic[key]:setOn(sharing[key])
+    cfg.other[key]=sharing[key]
+    if key=="copyUse" and not sharing[key] then
+      for _,seg in ipairs(segments) do seg.useQueue=nil seg.shared=nil end
+    end
   end
 end
 for i,f in ipairs(options) do
@@ -1460,14 +1627,14 @@ local function status()
   local on=running()
   local n=hasName and trimmed(cfg.leaders.followName) or "Enter a leader name"
   panel.title:setOn(on)
-  panel.statusLine:setText(on and state or (hasName and "Paused" or n))
+  panel.statusLine:setText(on and state or (cfg.other.shareUse and (useBus.status or "Sharing uses - ready") or (hasName and "Paused" or n)))
   if not win:isVisible() then return end
   if missing then
     local at=missing.at
     win.diagnostic:setText(string.format("Tile %d, %d, %d | Facing %s | Hur Up %d",
       at.x,at.y,at.z,({[0]="N","E","S","W"})[missing.dir] or "?",missing.upAttempts or 0))
   else
-    win.diagnostic:setText(lastIssue and ("Last issue ("..math.floor((now-issueAt)/1000).."s ago): "..lastIssue) or "No movement issues")
+    win.diagnostic:setText(lastIssue and ("Last issue ("..math.floor((now-issueAt)/1000).."s ago): "..lastIssue) or useBus.status or "No movement issues")
   end
   local short=#n>21 and n:sub(1,19)..".." or n
   win.statusLine:setText(short.." - "..(on and state or "Paused"))
